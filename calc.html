@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>草稿计算器 · 小工具</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  :root{
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  }
+
+  /* ---------- 编辑器 ---------- */
+  .editor{
+    display:flex;
+    height:min(60dvh, 540px);
+    min-height:280px;
+    border:1px solid var(--line);
+    border-radius:16px;
+    background:var(--bg);
+    overflow:hidden;
+    transition:border-color .15s, box-shadow .15s;
+  }
+  .editor:focus-within{
+    border-color:var(--accent);
+    box-shadow:0 0 0 3px var(--accent-weak);
+  }
+  #src{
+    flex:1;
+    min-width:0;
+    margin:0;
+    padding:16px 16px 48px;
+    border:0;
+    outline:none;
+    resize:none;
+    background:transparent;
+    color:var(--text);
+    font-family:var(--mono);
+    font-size:.94rem;
+    line-height:30px;
+    white-space:pre;
+    overflow:auto;
+    caret-color:var(--accent);
+    tab-size:2;
+    scrollbar-width:thin;
+  }
+  #src::placeholder{ color:var(--muted); opacity:.7; }
+
+  .out{
+    flex:0 0 216px;
+    position:relative;
+    overflow:hidden;
+    border-left:1px solid var(--line);
+    background:var(--panel);
+  }
+  .out-inner{
+    padding-top:16px;
+    will-change:transform;
+  }
+  .ln{
+    height:30px;
+    line-height:30px;
+    padding:0 14px;
+    text-align:right;
+    font-family:var(--mono);
+    font-size:.86rem;
+    font-variant-numeric:tabular-nums;
+    font-weight:600;
+    color:var(--accent);
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+  }
+  .ln.err{
+    color:var(--danger);
+    font-weight:500;
+    font-size:.72rem;
+  }
+  .ln[data-v]{ cursor:pointer; }
+  .ln[data-v]:hover{ background:var(--accent-weak); }
+
+  /* ---------- 底部条 ---------- */
+  .calc-bar{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:14px;
+    margin-top:14px;
+  }
+  .latest{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    flex:0 0 auto;
+  }
+  .latest .k{ font-size:.74rem; color:var(--muted); }
+  .latest b{
+    font-family:var(--mono);
+    font-variant-numeric:tabular-nums;
+    font-size:1rem;
+    font-weight:600;
+    color:var(--accent);
+    max-width:220px;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+  }
+
+  /* ---------- 语法提示 ---------- */
+  .hints{
+    display:flex;
+    flex-wrap:wrap;
+    gap:6px;
+    margin-top:14px;
+  }
+  .hints code{
+    padding:4px 9px;
+    border-radius:8px;
+    background:var(--track);
+    color:var(--muted);
+    font-family:var(--mono);
+    font-size:.74rem;
+    white-space:nowrap;
+  }
+  .hints code b{ color:var(--text); font-weight:600; }
+
+  @media (max-width:700px){
+    .out{ flex-basis:108px; }
+    .ln{ font-size:.78rem; padding:0 9px; }
+    #src{ padding:14px 12px 40px; font-size:.88rem; }
+    .latest b{ max-width:110px; }
+  }
+  @media (max-width:430px){
+    .out{ flex-basis:86px; }
+    .ln{ font-size:.72rem; padding:0 7px; }
+    #src{ font-size:.84rem; padding:12px 10px 40px; }
+    .latest .k{ display:none; }
+    .latest b{ max-width:96px; font-size:.9rem; }
+  }
+</style>
+</head>
+<body class="top">
+<main class="wrap wide">
+  <header class="head head-row" style="margin-top:12px">
+    <a class="back" href="index.html">&#8592; 所有工具</a>
+    <h1 class="title">草稿计算器</h1>
+    <span class="badge">本地运行</span>
+  </header>
+
+  <div class="card tight">
+    <div class="editor">
+      <textarea id="src" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" wrap="off" placeholder="像记事本一样写，右边实时出数..."></textarea>
+      <div class="out" id="out"><div class="out-inner" id="outInner"></div></div>
+    </div>
+
+    <div class="calc-bar">
+      <div class="latest">
+        <span class="k">最新</span>
+        <b id="latest">&mdash;</b>
+      </div>
+      <div class="row">
+        <button class="btn sm" id="copyBtn">复制</button>
+        <button class="btn sm" id="clearBtn">清空</button>
+      </div>
+    </div>
+
+    <div class="hints">
+      <code><b>午饭 32</b></code>
+      <code><b>房租 = 5800 * 12</b></code>
+      <code><b>合计 = a + b</b></code>
+      <code><b>小计 * 6%</b></code>
+      <code><b>3万</b></code>
+      <code><b>sum(a,b)</b></code>
+      <code><b>prev * 2</b></code>
+      <code><b># 纯备注</b></code>
+    </div>
+  </div>
+
+  <footer class="foot">
+    <span>行首文字自动成为变量名，可直接在后面引用</span>
+    <a class="linkbtn" href="index.html">返回工具列表</a>
+  </footer>
+</main>
+
+<script>
+/* ================= CORE START ================= */
+
+const FUNCS = {
+  sum:  a => a.reduce((x, y) => x + y, 0),
+  avg:  a => { if (!a.length) throw new Error('avg() 需要参数'); return a.reduce((x, y) => x + y, 0) / a.length; },
+  min:  a => { if (!a.length) throw new Error('min() 需要参数'); return Math.min.apply(null, a); },
+  max:  a => { if (!a.length) throw new Error('max() 需要参数'); return Math.max.apply(null, a); },
+  round:a => Math.round(a[0]),
+  ceil: a => Math.ceil(a[0]),
+  floor:a => Math.floor(a[0]),
+  abs:  a => Math.abs(a[0]),
+  sqrt: a => { if (a[0] < 0) throw new Error('sqrt() 不能为负数'); return Math.sqrt(a[0]); }
+};
+
+const NAME_RE = /^[\u4e00-\u9fa5A-Za-z_][\u4e00-\u9fa5A-Za-z0-9_]*$/;
+const NUM_RE  = /^(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)/;
+const ID_RE   = /^[A-Za-z_\u4e00-\u9fa5][A-Za-z0-9_\u4e00-\u9fa5]*/;
+const UNIT    = { '亿': 1e8, '万': 1e4, '千': 1e3, '百': 100 };
+/* 数字后面紧跟的量词直接吃掉，不影响取值：100 元 / 3 小时 */
+const UNIT_WORDS = ['小时', '分钟', '公里', '公斤', '元', '块', '个', '次', '人', '天', '件',
+                    '台', '月', '年', '周', '份', '张', '条', '斤', '米', '升', '岁', '页', '度', '折'];
+
+/* 全角符号统一成半角，中文输入法下也能直接算 */
+function normalizeInput(s) {
+  return s
+    .replace(/[（【]/g, '(').replace(/[）】]/g, ')')
+    .replace(/[＋]/g, '+').replace(/[－—–−]/g, '-')
+    .replace(/[×＊]/g, '*').replace(/[÷／]/g, '/')
+    .replace(/[＝]/g, '=').replace(/[：]/g, ':')
+    .replace(/[，]/g, ',').replace(/[％]/g, '%')
+    .replace(/[¥￥$]/g, '')
+    .replace(/\u3000/g, ' ');
+}
+
+function tokenize(src) {
+  const out = [];
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    if (c === ' ' || c === '\t') { i++; continue; }
+    const rest = src.slice(i);
+
+    const mn = NUM_RE.exec(rest);
+    if (mn) {
+      let v = parseFloat(mn[0].replace(/,/g, ''));
+      i += mn[0].length;
+      let mult = 1;
+      while (i < src.length) {
+        const u = UNIT[src[i]];
+        if (u) { mult *= u; i++; } else break;
+      }
+      /* 紧跟其后的量词：3 小时 / 100 元 */
+      let k = i;
+      while (src[k] === ' ' || src[k] === '\t') k++;
+      for (let w = 0; w < UNIT_WORDS.length; w++) {
+        const word = UNIT_WORDS[w];
+        if (src.substr(k, word.length) === word) { i = k + word.length; break; }
+      }
+      out.push({ t: 'num', v: v * mult });
+      continue;
+    }
+
+    const mi = ID_RE.exec(rest);
+    if (mi) { out.push({ t: 'id', v: mi[0] }); i += mi[0].length; continue; }
+
+    if ('+-*/^%(),'.indexOf(c) >= 0) { out.push({ t: c }); i++; continue; }
+    throw new Error('看不懂「' + c + '」');
+  }
+  return out;
+}
+
+function parseExpr(tokens, env) {
+  let p = 0;
+  const peek = () => tokens[p];
+
+  function expr() {
+    let v = term();
+    for (;;) {
+      const t = peek();
+      if (t && t.t === '+') { p++; v = v + term(); }
+      else if (t && t.t === '-') { p++; v = v - term(); }
+      else break;
+    }
+    return v;
+  }
+
+  function term() {
+    let v = power();
+    for (;;) {
+      const t = peek();
+      if (t && t.t === '*') { p++; v = v * power(); }
+      else if (t && t.t === '/') {
+        p++;
+        const d = power();
+        if (d === 0) throw new Error('除数不能是 0');
+        v = v / d;
+      } else break;
+    }
+    return v;
+  }
+
+  function power() {
+    const base = unary();
+    const t = peek();
+    if (t && t.t === '^') { p++; return Math.pow(base, power()); }
+    return base;
+  }
+
+  function unary() {
+    const t = peek();
+    if (t && (t.t === '-' || t.t === '+')) {
+      p++;
+      const v = unary();
+      return t.t === '-' ? -v : v;
+    }
+    return postfix();
+  }
+
+  function postfix() {
+    let v = primary();
+    for (;;) {
+      const t = peek();
+      if (t && t.t === '%') { p++; v = v / 100; } else break;
+    }
+    return v;
+  }
+
+  function primary() {
+    const t = peek();
+    if (!t) throw new Error('表达式不完整');
+    if (t.t === 'num') { p++; return t.v; }
+    if (t.t === '(') {
+      p++;
+      const v = expr();
+      if (!peek() || peek().t !== ')') throw new Error('括号没有闭合');
+      p++;
+      return v;
+    }
+    if (t.t === 'id') {
+      p++;
+      if (peek() && peek().t === '(') {
+        const fn = FUNCS[t.v] || FUNCS[t.v.toLowerCase()];
+        if (!fn) throw new Error('没有函数 ' + t.v);
+        p++;
+        const args = [];
+        if (peek() && peek().t !== ')') {
+          args.push(expr());
+          while (peek() && peek().t === ',') { p++; args.push(expr()); }
+        }
+        if (!peek() || peek().t !== ')') throw new Error('括号没有闭合');
+        p++;
+        return fn(args);
+      }
+      if (t.v in env.vars) return env.vars[t.v];
+      if (t.v === 'prev') {
+        if (env.prev === undefined) throw new Error('上一行还没有结果');
+        return env.prev;
+      }
+      throw new Error('未定义「' + t.v + '」');
+    }
+    throw new Error('表达式不完整');
+  }
+
+  const v = expr();
+  if (p < tokens.length) {
+    const bad = tokens[p];
+    throw new Error('多余的「' + (bad.v !== undefined ? bad.v : bad.t) + '」');
+  }
+  return v;
+}
+
+function fmtValue(n) {
+  if (!isFinite(n)) return '溢出';
+  if (n === 0) return '0';
+  const abs = Math.abs(n);
+  if (abs >= 1e15 || abs < 1e-9) return n.toExponential(4);
+  let s = n.toFixed(10).replace(/0+$/, '').replace(/\.$/, '');
+  if (s === '-0') return '0';
+  const neg = s.charAt(0) === '-';
+  if (neg) s = s.slice(1);
+  const parts = s.split('.');
+  const ip = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return (neg ? '-' : '') + ip + (parts[1] ? '.' + parts[1] : '');
+}
+
+function tryEval(text, env) {
+  try {
+    const toks = tokenize(text);
+    if (!toks.length) return { ok: false, msg: '没有可计算的内容' };
+    return { ok: true, value: parseExpr(toks, env) };
+  } catch (e) {
+    return { ok: false, msg: e.message };
+  }
+}
+
+function valueRow(v) {
+  if (!isFinite(v)) return { kind: 'error', msg: '结果超出可表示范围' };
+  return { kind: 'value', value: v, display: fmtValue(v) };
+}
+
+function commit(label, value, env) {
+  if (NAME_RE.test(label)) env.vars[label] = value;
+  env.prev = value;
+  return valueRow(value);
+}
+
+function evalLine(raw, env) {
+  const text = normalizeInput(raw).trim();
+  if (!text) return { kind: 'blank' };
+  if (text.charAt(0) === '#' || text.slice(0, 2) === '//') return { kind: 'note' };
+
+  let body = text;
+  const ci = body.indexOf('//');
+  if (ci > 0) body = body.slice(0, ci).trim();
+  if (!body) return { kind: 'note' };
+
+  /* 1) 显式分隔：名称 = 表达式 / 名称：表达式 */
+  const sep = body.search(/[=:]/);
+  if (sep > 0) {
+    const label = body.slice(0, sep).trim();
+    const srcExpr = body.slice(sep + 1).trim();
+    if (label && srcExpr) {
+      /* 「备注：明天再说」这种顺手写的中文，不要报错 */
+      const plainNote = !/\d/.test(srcExpr) && !/[+\-*/^%()]/.test(srcExpr) &&
+                        !(srcExpr in env.vars) && srcExpr !== 'prev';
+      if (plainNote) return { kind: 'note' };
+      const r = tryEval(srcExpr, env);
+      return r.ok ? commit(label, r.value, env) : { kind: 'error', msg: r.msg };
+    }
+  }
+
+  /* 2) 没有数字也没有运算符，就是一行字 */
+  if (!/\d/.test(body) && !/[+\-*/^%()]/.test(body)) return { kind: 'note' };
+
+  /* 3) 整行就是一个表达式 */
+  const whole = tryEval(body, env);
+  if (whole.ok) { env.prev = whole.value; return valueRow(whole.value); }
+
+  /* 4) 行首文字当名称，后面当表达式 */
+  const m = /^([^\d+\-*/(),^=:.]*?)\s*([-\d(].*)$/.exec(body);
+  if (m && m[1].trim() && m[2]) {
+    const r = tryEval(m[2].trim(), env);
+    if (r.ok) return commit(m[1].trim(), r.value, env);
+    return { kind: 'error', msg: r.msg };
+  }
+
+  return { kind: 'error', msg: whole.msg };
+}
+
+function evaluateDocument(text) {
+  const env = { vars: Object.create(null), prev: undefined };
+  env.vars.pi = Math.PI;
+  env.vars.e = Math.E;
+  return String(text).split('\n').map(line => evalLine(line, env));
+}
+
+/* ================= CORE END ================= */
+
+(function () {
+  const src = document.getElementById('src');
+  const outInner = document.getElementById('outInner');
+  const latestEl = document.getElementById('latest');
+  const copyBtn = document.getElementById('copyBtn');
+  const clearBtn = document.getElementById('clearBtn');
+
+  const KEY = 'sylphinford.scratchcalc.v1';
+
+  const DEMO = [
+    '# 出差预算 · 想到哪写到哪',
+    '机票 1280 * 2',
+    '酒店 = 480 * 3',
+    '打车 86.5',
+    '餐费 = 3 * 60 + 45',
+    '小计 = sum(机票, 酒店, 打车, 餐费)',
+    '税 = 小计 * 6%',
+    '总计 = 小计 + 税',
+    '',
+    '# 换个方案：住得近一点',
+    '住宿 300 * 3',
+    '方案B = 机票 + 住宿 + 打车 + 餐费 + 税',
+    '省下 = 总计 - 方案B'
+  ].join('\n');
+
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  let lastValue = null;
+
+  function syncScroll() {
+    outInner.style.transform = 'translateY(' + (-src.scrollTop) + 'px)';
+  }
+
+  function recompute() {
+    const rows = evaluateDocument(src.value);
+    let html = '';
+    let last = null;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      if (r.kind === 'value') {
+        last = r.value;
+        html += '<div class="ln" data-v="' + esc(r.display) + '">' + esc(r.display) + '</div>';
+      } else if (r.kind === 'error') {
+        html += '<div class="ln err" title="' + esc(r.msg) + '">' + esc(r.msg) + '</div>';
+      } else {
+        html += '<div class="ln"></div>';
+      }
+    }
+    outInner.innerHTML = html;
+    lastValue = last;
+    latestEl.textContent = last === null ? '\u2014' : fmtValue(last);
+    syncScroll();
+    persist();
+  }
+
+  function persist() {
+    try { localStorage.setItem(KEY, src.value); } catch (e) { /* 隐私模式忽略 */ }
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).then(function () { return true; }, fallback);
+    }
+    return Promise.resolve(fallback());
+    function fallback() {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return ok;
+      } catch (e) {
+        return false;
+      }
+    }
+  }
+
+  function toast(msg, type) {
+    const el = document.createElement('div');
+    el.className = 'toast ' + (type || 'success');
+    el.textContent = msg;
+    document.body.appendChild(el);
+    setTimeout(function () {
+      el.style.opacity = '0';
+      el.style.transform = 'translateY(8px)';
+      setTimeout(function () { el.remove(); }, 320);
+    }, 1200);
+  }
+
+  function doCopy(text) {
+    copyText(text).then(function (ok) {
+      toast(ok ? '已复制 ' + text : '复制失败，请手动选择');
+    });
+  }
+
+  /* ---- 事件 ---- */
+  let pending = false;
+  src.addEventListener('input', function () {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(function () {
+      pending = false;
+      recompute();
+    });
+  });
+  src.addEventListener('scroll', syncScroll);
+
+  /* Tab 插入缩进，不跳焦点 */
+  src.addEventListener('keydown', function (e) {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      src.setRangeText('  ', src.selectionStart, src.selectionEnd, 'end');
+      recompute();
+    }
+  });
+
+  /* 点结果行复制 */
+  outInner.addEventListener('click', function (e) {
+    const ln = e.target.closest('.ln[data-v]');
+    if (ln) doCopy(ln.getAttribute('data-v'));
+  });
+
+  copyBtn.addEventListener('click', function () {
+    if (lastValue === null) return toast('还没有结果');
+    doCopy(fmtValue(lastValue));
+  });
+
+  clearBtn.addEventListener('click', function () {
+    src.value = '';
+    recompute();
+    src.focus();
+  });
+
+  /* ---- 启动 ---- */
+  let saved = null;
+  try { saved = localStorage.getItem(KEY); } catch (e) { saved = null; }
+  src.value = (saved === null) ? DEMO : saved;
+  recompute();
+  src.setSelectionRange(0, 0);
+  src.scrollTop = 0;
+})();
+</script>
+</body>
+</html>

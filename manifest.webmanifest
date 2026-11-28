@@ -1,0 +1,21 @@
+{
+  "name": "Sumline 计算本",
+  "short_name": "Sumline",
+  "description": "一行一笔的行式计算本：$n 行引用、小计、中间式，本地保存、离线可用",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "./sumline.html",
+  "scope": "./",
+  "id": "./sumline.html",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#12161a",
+  "theme_color": "#12161a",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

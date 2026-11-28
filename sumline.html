@@ -1,0 +1,2784 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#12161a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sumline">
+<title>Sumline · 计算本</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+:root{
+  /* 背景层 */
+  --bg:#12161a;
+  --bar:#171c22;
+  --line:#242b33;
+  --key:#1b2228;
+  --key-op:#202b34;
+
+  /* 文字只有 8 个：3 中性 + 5 功能 */
+  --t1:#e6ecf4;      /* 主：表达式、数字、标题、菜单条目 */
+  --t2:#9aa8b6;      /* 次：运算符、图标、功能键 */
+  --t3:#5b6673;      /* 弱：行号、说明、未选中态、零值 */
+  --ref:#d98cf0;     /* $n 行引用 */
+  --cmt:#4f9c72;     /* # 注释 */
+  --pos:#a5e34d;     /* 正数结果 / 总数 */
+  --neg:#ff5b6e;     /* 负数 / 错误 */
+  --fn:#c4636e;      /* 函数名（暗红） */
+  --acc:#38bdf8;     /* 光标、当前行、激活标签、运算键 */
+
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+*{ box-sizing:border-box; }
+html,body{ height:100%; }
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--t1);
+  font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  -webkit-text-size-adjust:100%;
+  -webkit-tap-highlight-color:transparent;
+  overscroll-behavior:none;
+}
+button{ font:inherit; color:inherit; background:none; border:0; padding:0; cursor:pointer; }
+
+.app{
+  height:100dvh;
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+}
+
+/* ---------- 顶栏 ---------- */
+.topbar{
+  flex:0 0 auto;
+  height:50px;
+  display:flex;
+  align-items:center;
+  gap:0;
+  padding:0 4px;
+  background:var(--bar);
+  border-bottom:1px solid var(--line);
+  padding-top:env(safe-area-inset-top);
+  height:calc(50px + env(safe-area-inset-top));
+}
+.iconbtn{
+  flex:0 0 auto;
+  width:34px; height:34px;
+  display:flex; align-items:center; justify-content:center;
+  border-radius:9px;
+  color:var(--t2);
+  transition:background .15s, color .15s;
+}
+.iconbtn:active{ background:#242d36; color:var(--t1); }
+.iconbtn svg{ width:19px; height:19px; }
+.doc-title{
+  flex:1;
+  min-width:0;
+  padding:0 4px;
+  font-size:15px;
+  font-weight:600;
+  color:var(--t1);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  letter-spacing:.01em;
+}
+.doc-title .t{
+  display:block;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.doc-title small{
+  display:block;
+  font-size:10px;
+  font-weight:500;
+  color:var(--t3);
+  letter-spacing:.06em;
+  text-transform:uppercase;
+}
+.doc-title small.err{ color:var(--neg); }
+
+/* ---------- 列表 ---------- */
+.list{
+  flex:1;
+  min-height:0;
+  overflow-y:auto;
+  overflow-x:hidden;
+  -webkit-overflow-scrolling:touch;
+  padding-bottom:24px;
+  position:relative;
+}
+.row{
+  display:grid;
+  grid-template-columns:30px minmax(0,1fr) minmax(64px, 36%);
+  column-gap:8px;
+  align-items:start;
+  padding:2px 10px 2px 0;
+  min-height:30px;
+  position:relative;
+}
+.row.active{ background:rgba(56,189,248,.055); }
+.row.sel{ background:rgba(56,189,248,.12); }
+.row.sel .no{ color:var(--acc); }
+.row.active::before{
+  content:"";
+  position:absolute; left:0; top:2px; bottom:2px;
+  width:2px; border-radius:2px;
+  background:var(--acc);
+}
+.no{
+  font-family:var(--mono);
+  font-size:11.5px;
+  line-height:26px;
+  color:var(--t3);
+  text-align:right;
+  user-select:none;
+}
+.body{ min-width:0; position:relative; }
+.hl{
+  font-family:var(--mono);
+  font-size:15px;
+  line-height:26px;
+  color:var(--t1);
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  word-break:break-word;
+  min-height:26px;
+}
+.hl i{ font-style:normal; }
+.hl .r{ color:var(--ref); }
+.hl .n{ color:var(--t1); }
+.hl .o{ color:var(--t2); }
+.hl .t{ color:var(--t1); }
+.hl .c{ color:var(--cmt); }
+/* 函数名单独一色，和数字、符号区分开 */
+.hl .f{ color:var(--fn); font-weight:600; }
+/* 数学符号（π √ ^ %）和加减乘除用符号色，括号逗号之类保持低调 */
+.hl .s, .hl .op{ color:var(--acc); }
+/* 没能识别成算式的一行：整体压暗，不参与计算 */
+.hl.plain, .hl.plain i{ color:var(--t3); }
+/* 行首被忽略的文字（没算进去） */
+.hl .ig{ color:var(--t3); }
+.hl.subl .t, .hl.subl .n{
+  color:var(--pos);
+  text-decoration:underline;
+  text-decoration-thickness:1px;
+  text-underline-offset:3px;
+}
+.ed{
+  position:absolute;
+  left:0; top:0; right:0; bottom:0;
+  margin:0;
+  padding:0;
+  border:0;
+  outline:none;
+  resize:none;
+  overflow:hidden;
+  background:transparent;
+  color:transparent;
+  font-family:var(--mono);
+  font-size:15px;
+  line-height:26px;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  word-break:break-word;
+  caret-color:var(--acc);
+}
+.ed::selection{ background:rgba(56,189,248,.30); }
+.res{
+  font-family:var(--mono);
+  font-size:15px;
+  line-height:26px;
+  text-align:right;
+  font-variant-numeric:tabular-nums;
+  color:var(--pos);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  border-left:1px solid rgba(255,255,255,.055);
+  padding-left:8px;
+}
+.res.neg{ color:var(--neg); }
+.res.err{
+  color:var(--neg);
+  font-size:11.5px;
+  opacity:.85;
+}
+.res.zero{ color:var(--t3); }
+
+/* ---------- 状态条 ---------- */
+.statusbar{
+  flex:0 0 auto;
+  height:44px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding:0 12px;
+  background:var(--bar);
+  border-top:1px solid var(--line);
+  border-bottom:1px solid var(--line);
+}
+.tabs{ display:flex; gap:4px; }
+.tabs button{
+  padding:5px 10px;
+  border-radius:8px;
+  font-size:12.5px;
+  font-weight:600;
+  letter-spacing:.04em;
+  color:var(--t3);
+  transition:background .15s, color .15s;
+}
+.tabs button.on{ color:var(--acc); background:rgba(56,189,248,.12); }
+.total{
+  display:flex;
+  align-items:baseline;
+  gap:7px;
+  min-width:0;
+  padding:4px 8px;
+  margin:-4px -8px;
+  border-radius:8px;
+  transition:background .15s;
+  -webkit-user-select:none;
+  user-select:none;
+}
+.total.show{ background:#1e2730; }
+.total .k{ font-size:12.5px; color:var(--t3); letter-spacing:.04em; }
+.total b{
+  font-family:var(--mono);
+  font-variant-numeric:tabular-nums;
+  font-size:16px;
+  font-weight:600;
+  color:var(--pos);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.total b.neg{ color:var(--neg); }
+.total b.masked{ color:var(--t3); letter-spacing:.1em; }
+
+/* ---------- 顶部小菜单（从按钮下方弹出） ---------- */
+.popover{
+  position:fixed;
+  z-index:66;
+  min-width:186px;
+  max-width:76vw;
+  max-height:calc(100vh - 80px);
+  overflow-y:auto;
+  padding:4px;
+  background:#1b2229;
+  border:1px solid #2a333d;
+  border-radius:11px;
+  box-shadow:0 14px 34px rgba(0,0,0,.5);
+  animation:popIn .13s ease;
+}
+.popover[hidden]{ display:none; }
+@keyframes popIn{ from{ opacity:.5; transform:translateY(-4px) } to{ opacity:1; transform:none } }
+.popover .item{
+  padding:8px 11px;
+  font-size:13px;
+  border-radius:7px;
+  gap:10px;
+}
+.popover .item .meta{ font-size:11px; }
+.popover .sep{ margin:3px 6px; }
+.popover h3{ font-size:10.5px; padding:6px 11px 2px; }
+
+/* ---------- 多行选择条 ---------- */
+.selbar{
+  flex:0 0 auto;
+  height:44px;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  padding:0 12px;
+  background:var(--bar);
+  border-top:1px solid var(--line);
+  border-bottom:1px solid var(--line);
+}
+.selbar[hidden]{ display:none; }
+.selbar .info{
+  flex:1;
+  min-width:0;
+  font-size:12.5px;
+  color:var(--t3);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.selbar button{
+  flex:0 0 auto;
+  padding:6px 12px;
+  border-radius:8px;
+  border:1px solid #2a333d;
+  font-size:12.5px;
+  font-weight:600;
+  color:var(--t2);
+}
+.selbar button.primary{
+  border-color:transparent;
+  background:var(--acc);
+  color:var(--bg);
+}
+.selbar button:active{ opacity:.78; }
+
+/* ---------- 键盘 ---------- */
+.pad{
+  flex:0 0 auto;
+  background:#14181d;
+  padding:6px 6px calc(6px + env(safe-area-inset-bottom));
+  user-select:none;
+}
+.pad .pane{ display:none; }
+.pad[data-mode="num"] .pane-num,
+.pad[data-mode="sym"] .pane-sym,
+.pad[data-mode="func"] .pane-func{ display:block; }
+.pad.util{
+  display:grid;
+  grid-template-columns:repeat(5,1fr);
+  gap:5px;
+  margin-bottom:5px;
+  height:34px;
+}
+.pad.util button{
+  border-radius:8px;
+  background:transparent;
+  border:1px solid #232b34;
+  color:var(--t2);
+  font-family:var(--mono);
+  font-size:13px;
+  font-weight:600;
+}
+.pad.util button:active{ background:#232b34; color:var(--t1); }
+.pad.util button.on{ color:var(--acc); border-color:rgba(56,189,248,.4); }
+
+.keys{
+  display:grid;
+  grid-template-columns:repeat(5,1fr);
+  grid-auto-rows:1fr;
+  gap:5px;
+  height:246px;
+}
+.keys button{
+  border-radius:10px;
+  background:var(--key);
+  color:var(--t1);
+  font-family:var(--mono);
+  font-size:21px;
+  font-weight:500;
+  transition:background .1s, transform .06s;
+  display:flex; align-items:center; justify-content:center;
+}
+.keys button:active{ background:#2b3541; transform:scale(.97); }
+.keys button.op{ background:var(--key-op); color:var(--acc); font-size:20px; }
+/* 函数键单独一色，和符号、数字区分开 */
+.keys button[data-fn]{ color:var(--fn); }
+.keys button.fn{ color:var(--t2); font-size:16px; }
+.keys button.sm{ font-size:13px; font-weight:600; letter-spacing:.04em; }
+.keys button.wide{ font-size:15px; }
+.keys button svg{ width:22px; height:22px; }
+
+/* ---------- 弹层 ---------- */
+.mask{
+  position:fixed; inset:0;
+  background:rgba(0,0,0,.55);
+  display:flex; align-items:flex-end;
+  z-index:56;          /* 要能盖在左侧抽屉（55）之上 */
+}
+.mask[hidden]{ display:none; }
+.sheet{
+  width:100%;
+  max-height:80dvh;
+  overflow-y:auto;
+  background:#181d23;
+  border-top:1px solid #2a333d;
+  border-radius:18px 18px 0 0;
+  padding:8px 0 calc(14px + env(safe-area-inset-bottom));
+  animation:up .22s ease;
+}
+@keyframes up{ from{ transform:translateY(18px); opacity:.4 } to{ transform:none; opacity:1 } }
+.sheet h3{
+  margin:8px 18px 6px;
+  font-size:12px;
+  font-weight:600;
+  color:var(--t3);
+  letter-spacing:.08em;
+}
+.item{
+  display:flex;
+  align-items:center;
+  gap:12px;
+  width:100%;
+  padding:13px 18px;
+  font-size:15px;
+  color:var(--t1);
+  text-align:left;
+}
+.item:active{ background:#20272f; }
+.item .k{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.item .meta{ font-size:11px; color:var(--t3); font-family:var(--mono); }
+.item.on .k{ color:var(--acc); }
+.item.danger{ color:var(--neg); }
+.sep{ height:1px; background:#232b34; margin:6px 0; }
+
+/* ---------- 左侧本子抽屉 ---------- */
+.drail{
+  position:fixed; inset:0;
+  z-index:55;
+  background:rgba(0,0,0,.5);
+  display:flex;
+}
+.drail[hidden]{ display:none; }
+.drawer{
+  width:min(80vw, 300px);
+  height:100%;
+  display:flex;
+  flex-direction:column;
+  background:#181d23;
+  border-right:1px solid #2a333d;
+  padding:calc(10px + env(safe-area-inset-top)) 0 calc(8px + env(safe-area-inset-bottom));
+  animation:drawerIn .22s ease;
+}
+.drail.closing .drawer{
+  animation:none;
+  transform:translateX(-100%);
+  transition:transform .18s ease;
+}
+@keyframes drawerIn{ from{ transform:translateX(-100%) } to{ transform:none } }
+.dhead{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  padding:4px 10px 10px 16px;
+  font-size:12px;
+  font-weight:600;
+  color:var(--t3);
+  letter-spacing:.06em;
+}
+.dhead b{
+  font-family:var(--mono);
+  font-size:12px;
+  font-weight:600;
+  color:var(--t3);
+  margin-left:auto;
+}
+.dclose{
+  flex:0 0 auto;
+  width:30px; height:30px;
+  display:flex; align-items:center; justify-content:center;
+  border-radius:8px;
+  color:var(--t3);
+}
+.dclose svg{ width:15px; height:15px; }
+.dclose:active{ background:#232b34; color:var(--t1); }
+.dlist{ flex:1; overflow-y:auto; overscroll-behavior:contain; }
+.dlist .item{ padding:12px 16px; font-size:14.5px; }
+.dlist .item.on{ background:rgba(56,189,248,.10); }
+.dlist .item.on .k{ color:var(--acc); }
+.dfoot{
+  border-top:1px solid #232b34;
+  padding-top:4px;
+}
+.dfoot .item{ padding:12px 16px; font-size:14px; color:var(--t2); }
+.dfoot .item.danger{ color:var(--neg); }
+.dlist .empty-tip{
+  padding:18px 16px;
+  font-size:12.5px;
+  color:var(--t3);
+}
+
+/* ---------- 页面内对话框 ---------- */
+.modal{
+  position:fixed; inset:0;
+  z-index:70;
+  background:rgba(0,0,0,.6);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:24px;
+}
+.modal[hidden]{ display:none; }
+.mbox{
+  width:100%;
+  max-width:320px;
+  background:#181d23;
+  border:1px solid #2a333d;
+  border-radius:14px;
+  padding:18px 18px 14px;
+  box-shadow:0 18px 44px rgba(0,0,0,.5);
+  animation:pop .16s ease;
+}
+@keyframes pop{ from{ transform:scale(.96); opacity:.6 } to{ transform:none; opacity:1 } }
+.mbox h4{
+  margin:0 0 8px;
+  font-size:15px;
+  font-weight:600;
+  color:var(--t1);
+}
+.mbox p{
+  margin:0 0 14px;
+  font-size:13.5px;
+  line-height:1.6;
+  color:var(--t2);
+}
+.mbox p[hidden]{ display:none; }
+.mbox input{
+  width:100%;
+  margin:0 0 14px;
+  padding:10px 12px;
+  border-radius:9px;
+  border:1px solid #2a333d;
+  background:var(--bg);
+  color:var(--t1);
+  font-family:inherit;
+  font-size:15px;
+  outline:none;
+}
+.mbox input:focus{ border-color:var(--acc); }
+.mact{ display:flex; gap:8px; justify-content:flex-end; }
+.mact button{
+  min-width:78px;
+  height:38px;
+  border-radius:9px;
+  border:1px solid #2a333d;
+  font-size:14px;
+  font-weight:600;
+  color:var(--t2);
+}
+.mact button.primary{
+  border-color:transparent;
+  background:var(--acc);
+  color:var(--bg);
+}
+.mact button.primary.danger{ background:var(--neg); }
+.mact button:active{ opacity:.8; }
+
+/* 导出方式选择 */
+.clist{ display:flex; flex-direction:column; gap:4px; margin:0 0 12px; }
+.crow{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  padding:8px 8px 8px 13px;
+  border-radius:9px;
+  background:#1e242b;
+}
+.crow .clab{
+  flex:1;
+  min-width:0;
+  font-size:13.5px;
+  color:var(--t1);
+  line-height:1.25;
+}
+.crow .clab span{
+  display:block;
+  font-size:10.5px;
+  color:var(--t3);
+  margin-top:1px;
+}
+.cact{
+  flex:0 0 auto;
+  padding:7px 11px;
+  border-radius:7px;
+  background:#28313a;
+  font-size:12.5px;
+  font-weight:600;
+  color:var(--t2);
+  transition:background .12s, color .12s;
+}
+.cact:active{ background:#323d47; color:var(--t1); }
+
+.toast{
+  position:fixed; left:50%; bottom:calc(96px + env(safe-area-inset-bottom));
+  transform:translateX(-50%);
+  padding:10px 16px;
+  border-radius:11px;
+  background:#232b34;
+  color:var(--t1);
+  font-size:13px;
+  box-shadow:0 8px 24px rgba(0,0,0,.5);
+  z-index:60;
+  pointer-events:none;
+  transition:opacity .25s, transform .25s;
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <button class="iconbtn" id="btnDocs" aria-label="本子列表">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
+    <div class="doc-title" id="title"><span class="t">Sumline</span><small id="saveState">本地存储</small></div>
+    <button class="iconbtn" id="btnNewDoc" aria-label="新建本子" title="新建本子">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.4" y="3.4" width="17.2" height="17.2" rx="4.6"/><path d="M12 8.4v7.2M8.4 12h7.2"/></svg>
+    </button>
+    <button class="iconbtn" id="btnDelRow" aria-label="删除当前行" title="删除当前行">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.4" y="3.4" width="17.2" height="17.2" rx="4.6"/><path d="M8.4 12h7.2"/></svg>
+    </button>
+    <button class="iconbtn" id="btnClear" aria-label="清空页面" title="清空页面">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9.6 7V5.3A1.3 1.3 0 0 1 10.9 4h2.2a1.3 1.3 0 0 1 1.3 1.3V7"/><path d="M6.4 7l.86 12.1A1.9 1.9 0 0 0 9.15 21h5.7a1.9 1.9 0 0 0 1.89-1.9L17.6 7"/></svg>
+    </button>
+    <button class="iconbtn" id="btnUndo" aria-label="撤销">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
+    </button>
+    <button class="iconbtn" id="btnSave" aria-label="保存">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h7V3"/><path d="M8 14h8"/></svg>
+    </button>
+    <button class="iconbtn" id="btnMore" aria-label="更多">
+      <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+    </button>
+  </header>
+
+  <div class="list" id="list"></div>
+
+  <div class="statusbar">
+    <div class="tabs" id="tabs">
+      <button data-mode="num" class="on">123</button>
+      <button data-mode="sym">符号</button>
+      <button data-mode="func">函数</button>
+      <button data-mode="text">ABC</button>
+    </div>
+    <div class="total">
+      <span class="k">总数</span>
+      <b id="total">0</b>
+    </div>
+  </div>
+
+  <div class="selbar" id="selbar" hidden>
+    <button id="selCancel">取消</button>
+    <span class="info" id="selInfo">已选 1 行</span>
+    <button id="selCopyR">含结果</button>
+    <button class="primary" id="selCopy">复制</button>
+  </div>
+
+  <div class="pad" id="pad" data-mode="num">
+    <div class="pane pane-num">
+      <div class="pad util">
+        <button data-ins="$">$</button>
+        <button data-ins="#" class="hlbtn">#</button>
+        <button data-ins="Subtotal" class="sm">ST</button>
+        <button data-ins="%" class="sm">%</button>
+        <button data-ins="@" class="sm">@</button>
+      </div>
+      <div class="keys">
+        <button data-ins="7">7</button><button data-ins="8">8</button><button data-ins="9">9</button>
+        <button data-del="1" class="fn" aria-label="退格"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H9l-6-7z"/><path d="M12 9.5 17 15M17 9.5 12 15"/></svg></button><button data-enter="1" class="fn" aria-label="换行"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4.5v6.5a3 3 0 0 1-3 3H5"/><path d="M9 10l-4 4 4 4"/></svg></button>
+
+        <button data-ins="4">4</button><button data-ins="5">5</button><button data-ins="6">6</button>
+        <button data-ins="×" class="op">×</button><button data-ins="÷" class="op">÷</button>
+
+        <button data-ins="1">1</button><button data-ins="2">2</button><button data-ins="3">3</button>
+        <button data-ins="+" class="op">+</button><button data-ins="−" class="op">−</button>
+
+        <button data-ins="0">0</button><button data-ins="00">00</button><button data-ins=".">.</button>
+        <button data-ins="(" class="op wide">(</button><button data-ins=")" class="op wide">)</button>
+      </div>
+    </div>
+
+    <div class="pane pane-sym">
+      <div class="pad util">
+        <button data-ins="$">$</button>
+        <button data-ins="#" class="hlbtn">#</button>
+        <button data-ins="Subtotal" class="sm">ST</button>
+        <button data-ins="%" class="sm">%</button>
+        <button data-ins="@" class="sm">@</button>
+      </div>
+      <div class="keys">
+        <button data-ins="^" class="op">^</button><button data-ins="π" class="op">π</button>
+        <button data-ins="√" class="op">√</button>
+        <button data-del="1" class="fn" aria-label="退格"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H9l-6-7z"/><path d="M12 9.5 17 15M17 9.5 12 15"/></svg></button><button data-enter="1" class="fn" aria-label="换行"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4.5v6.5a3 3 0 0 1-3 3H5"/><path d="M9 10l-4 4 4 4"/></svg></button>
+
+        <button data-ins="(" class="op wide">(</button><button data-ins=")" class="op wide">)</button>
+        <button data-ins="," class="op wide">,</button>
+        <button data-ins="×" class="op">×</button><button data-ins="÷" class="op">÷</button>
+
+        <button data-ins="=" class="op wide">=</button><button data-ins=":" class="op wide">:</button>
+        <button data-ins="+" class="op">+</button><button data-ins="−" class="op">−</button>
+        <button data-ins="%" class="op wide">%</button>
+
+        <button data-ins="万" class="op wide">万</button><button data-ins="千" class="op wide">千</button>
+        <button data-ins="亿" class="op wide">亿</button>
+        <button data-ins="#" class="op wide">#</button><button data-ins="@" class="op wide">@</button>
+      </div>
+    </div>
+
+    <div class="pane pane-func">
+      <div class="pad util">
+        <button data-ins="$">$</button>
+        <button data-ins="#" class="hlbtn">#</button>
+        <button data-ins="Subtotal" class="sm">ST</button>
+        <button data-ins="%" class="sm">%</button>
+        <button data-ins="@" class="sm">@</button>
+      </div>
+      <div class="keys">
+        <button data-fn="round" class="op wide">round(</button><button data-fn="rdown" class="op wide">rdown(</button>
+        <button data-fn="rup" class="op wide">rup(</button>
+        <button data-del="1" class="fn" aria-label="退格"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H9l-6-7z"/><path d="M12 9.5 17 15M17 9.5 12 15"/></svg></button><button data-enter="1" class="fn" aria-label="换行"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4.5v6.5a3 3 0 0 1-3 3H5"/><path d="M9 10l-4 4 4 4"/></svg></button>
+
+        <button data-fn="abs" class="op wide">abs(</button><button data-fn="sqrt" class="op wide">sqrt(</button>
+        <button data-fn="mod" class="op wide">mod(</button>
+        <button data-ins="^" class="op">^</button><button data-ins="√" class="op">√</button>
+
+        <button data-fn="sum" class="op wide">sum(</button><button data-fn="avg" class="op wide">avg(</button>
+        <button data-fn="min" class="op wide">min(</button><button data-fn="max" class="op wide">max(</button>
+        <button data-ins="π" class="op">π</button>
+
+        <button data-fn="sin" class="op wide">sin(</button><button data-fn="cos" class="op wide">cos(</button>
+        <button data-fn="tan" class="op wide">tan(</button>
+        <button data-fn="log" class="op wide">log(</button><button data-fn="ln" class="op wide">ln(</button>
+
+        <button data-fn="pow" class="op wide">pow(</button><button data-fn="fact" class="op wide">fact(</button>
+        <button data-ins="(" class="op wide">(</button><button data-ins=")" class="op wide">)</button>
+        <button data-ins="," class="op wide">,</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="drail" id="drawerMask" hidden>
+  <aside class="drawer" id="drawer">
+    <div class="dhead">
+      <span>我的计算本</span>
+      <b id="docCount">0</b>
+      <button class="dclose" id="drawerClose" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="dlist" id="drawerList"></div>
+    <div class="dfoot">
+      <button class="item" id="drawerNew"><span class="k">＋ 新建本子</span></button>
+      <button class="item danger" id="drawerDel"><span class="k">删除当前本子</span></button>
+    </div>
+  </aside>
+</div>
+
+<div class="popover" id="popover" hidden></div>
+
+<div class="mask" id="mask" hidden><div class="sheet" id="sheet"></div></div>
+
+<div class="modal" id="modal" hidden>
+  <div class="mbox" role="dialog" aria-modal="true">
+    <h4 id="modalTitle"></h4>
+    <p id="modalMsg"></p>
+    <input type="text" id="modalInput" hidden>
+    <div class="mact">
+      <button id="modalCancel">取消</button>
+      <button id="modalOk" class="primary">确定</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="choose" hidden>
+  <div class="mbox">
+    <h4>导出结果</h4>
+    <p>选择一种方式</p>
+    <div class="clist">
+      <div class="crow">
+        <span class="clab">纯文本</span>
+        <button class="cact" data-fmt="txt" data-act="copy">复制</button>
+      </div>
+      <div class="crow">
+        <span class="clab">CSV<span>表格</span></span>
+        <button class="cact" data-fmt="csv" data-act="share">分享</button>
+        <button class="cact" data-fmt="csv" data-act="save">下载</button>
+      </div>
+      <div class="crow">
+        <span class="clab">PNG<span>图片</span></span>
+        <button class="cact" data-fmt="png" data-act="share">分享</button>
+        <button class="cact" data-fmt="png" data-act="save">下载</button>
+      </div>
+      <div class="crow">
+        <span class="clab">WebP<span>图片</span></span>
+        <button class="cact" data-fmt="webp" data-act="share">分享</button>
+        <button class="cact" data-fmt="webp" data-act="save">下载</button>
+      </div>
+    </div>
+    <div class="mact"><button id="chooseCancel">取消</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" style="opacity:0"></div>
+<input type="file" id="fileInput" accept=".json,application/json" hidden>
+
+<script>
+/* ===================== CORE START ===================== */
+
+const NUM_RE = /^(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)/;
+const ID_RE  = /^[A-Za-z_\u4e00-\u9fa5][A-Za-z0-9_\u4e00-\u9fa5]*/;
+const UNIT   = { '亿':1e8, '万':1e4, '千':1e3, '百':100 };
+const UNIT_WORDS = ['小时','分钟','公里','公斤','元','块','个','次','人','天','件','台','月','年',
+                    '周','份','张','条','斤','米','升','岁','页','度','折'];
+
+/* 认不出来的内容（未知名字、多余字符、不存在的函数）→ 当作普通文本，不报错也不算 */
+function txtErr(msg){
+  const e = new Error(msg);
+  e.isText = true;
+  return e;
+}
+
+function roundTo(x, n, f){
+  const k = Math.pow(10, Math.abs(n | 0));
+  return f(x * k) / k;
+}
+
+const FUNCS = {
+  sum:   a => a.reduce((x, y) => x + y, 0),
+  avg:   a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN,
+  min:   a => a.length ? Math.min.apply(null, a) : NaN,
+  max:   a => a.length ? Math.max.apply(null, a) : NaN,
+  abs:   a => Math.abs(a[0]),
+  sqrt:  a => { if (a[0] < 0) throw new Error('负数不能开方'); return Math.sqrt(a[0]); },
+  round: a => roundTo(a[0], a.length > 1 ? a[1] : 0, Math.round),
+  rdown: a => roundTo(a[0], a.length > 1 ? a[1] : 0, Math.floor),
+  rup:   a => roundTo(a[0], a.length > 1 ? a[1] : 0, Math.ceil),
+  mod:   a => { if (!a[1]) throw new Error('mod 除数为 0'); return a[0] % a[1]; },
+  /* 三角：sin/cos/tan 按「度」，带 r 后缀的按弧度 */
+  sin:   a => Math.sin(a[0] * Math.PI / 180),
+  cos:   a => Math.cos(a[0] * Math.PI / 180),
+  tan:   a => {
+    const c = Math.cos(a[0] * Math.PI / 180);
+    if (Math.abs(c) < 1e-12) throw new Error('tan 在这里没有定义');
+    return Math.sin(a[0] * Math.PI / 180) / c;
+  },
+  sinr:  a => Math.sin(a[0]),
+  cosr:  a => Math.cos(a[0]),
+  tanr:  a => Math.tan(a[0]),
+  log:   a => { if (a[0] <= 0) throw new Error('log 要求正数'); return Math.log(a[0]) / Math.LN10; },
+  ln:    a => { if (a[0] <= 0) throw new Error('ln 要求正数'); return Math.log(a[0]); },
+  pow:   a => Math.pow(a[0], a.length > 1 ? a[1] : 2),
+  fact:  a => {
+    const n = Math.floor(a[0]);
+    if (n < 0) throw new Error('阶乘只支持非负整数');
+    if (n > 170) throw new Error('阶乘最大到 170');
+    let r = 1;
+    for (let i = 2; i <= n; i++) r *= i;
+    return r;
+  }
+};
+
+function normalizeInput(s){
+  return String(s)
+    .replace(/[（【]/g, '(').replace(/[）】]/g, ')')
+    .replace(/[＋]/g, '+').replace(/[－—–−]/g, '-')
+    .replace(/[×＊xX✕]/g, '*').replace(/[÷／]/g, '/')
+    .replace(/[＝]/g, '=').replace(/[：]/g, ':')
+    .replace(/[，]/g, ',').replace(/[％]/g, '%')
+    .replace(/[¥￥$]?(?=\d)/g, m => m === '$' ? '$' : '')
+    .replace(/\u3000/g, ' ');
+}
+
+/* 只把全角符号转半角；$ 保持原意，货币符号去掉 */
+function normalizeMath(s){
+  return String(s)
+    .replace(/[（【]/g, '(').replace(/[）】]/g, ')')
+    .replace(/[＋]/g, '+').replace(/[－—–−]/g, '-')
+    .replace(/[×＊✕]/g, '*').replace(/[÷／]/g, '/')
+    .replace(/[＝]/g, '=').replace(/[：]/g, ':')
+    .replace(/[，]/g, ',').replace(/[％]/g, '%')
+    .replace(/[¥￥]/g, '')
+    .replace(/\u3000/g, ' ');
+}
+
+function tokenize(src){
+  const out = [];
+  let i = 0;
+  while (i < src.length){
+    const c = src[i];
+    if (c === ' ' || c === '\t'){ i++; continue; }
+
+    if (c === '$'){
+      let j = i + 1, d = '';
+      while (j < src.length && /\d/.test(src[j])) { d += src[j]; j++; }
+      if (!d) throw new Error('$ 后面要跟行号');
+      out.push({ t:'ref', v: parseInt(d, 10) });
+      i = j;
+      continue;
+    }
+
+    const rest = src.slice(i);
+    const mn = NUM_RE.exec(rest);
+    if (mn){
+      let v = parseFloat(mn[0].replace(/,/g, ''));
+      i += mn[0].length;
+      let mult = 1;
+      while (i < src.length){ const u = UNIT[src[i]]; if (u){ mult *= u; i++; } else break; }
+      let k = i;
+      while (src[k] === ' ') k++;
+      for (let w = 0; w < UNIT_WORDS.length; w++){
+        const word = UNIT_WORDS[w];
+        if (src.substr(k, word.length) === word){ i = k + word.length; break; }
+      }
+      out.push({ t:'num', v: v * mult });
+      continue;
+    }
+
+    const mi = ID_RE.exec(rest);
+    if (mi){ out.push({ t:'id', v: mi[0] }); i += mi[0].length; continue; }
+
+    if (c === 'π' || c === 'Π'){ out.push({ t:'num', v: Math.PI }); i++; continue; }
+
+    if ('+-*/^%(),:√'.indexOf(c) >= 0){ out.push({ t:c }); i++; continue; }
+    throw txtErr('看不懂「' + c + '」');
+  }
+  return out;
+}
+
+function evalExpr(text, env){
+  const tokens = tokenize(text);
+  if (!tokens.length) throw new Error('空表达式');
+  let p = 0;
+  const peek = () => tokens[p];
+
+  function expr(){
+    let v = term();
+    for (;;){
+      const t = peek();
+      if (t && t.t === '+'){ p++; v = v + term(); }
+      else if (t && t.t === '-'){ p++; v = v - term(); }
+      else break;
+    }
+    return v;
+  }
+  function term(){
+    let v = power();
+    for (;;){
+      const t = peek();
+      if (t && t.t === '*'){ p++; v = v * power(); }
+      else if (t && t.t === '/'){
+        p++;
+        const d = power();
+        if (d === 0) throw new Error('除数为 0');
+        v = v / d;
+      } else break;
+    }
+    return v;
+  }
+  function power(){
+    const base = unary();
+    const t = peek();
+    if (t && t.t === '^'){ p++; return Math.pow(base, power()); }
+    return base;
+  }
+  function unary(){
+    const t = peek();
+    if (t && (t.t === '-' || t.t === '+')){
+      p++;
+      const v = unary();
+      return t.t === '-' ? -v : v;
+    }
+    if (t && t.t === '√'){
+      p++;
+      const v = unary();
+      if (v < 0) throw new Error('负数不能开方');
+      return Math.sqrt(v);
+    }
+    return postfix();
+  }
+  function postfix(){
+    let v = primary();
+    for (;;){
+      const t = peek();
+      if (t && t.t === '%'){ p++; v = v / 100; } else break;
+    }
+    return v;
+  }
+  function primary(){
+    const t = peek();
+    if (!t) throw new Error('表达式不完整');
+
+    if (t.t === 'num'){ p++; return t.v; }
+
+    if (t.t === '('){
+      p++;
+      const v = expr();
+      if (!peek() || peek().t !== ')') throw new Error('括号没闭合');
+      p++;
+      return v;
+    }
+
+    if (t.t === 'ref'){
+      p++;
+      if (t.v < 1) throw new Error('引用已失效（原行被删）');
+      const v = env.ref(t.v);
+      if (v === null || v === undefined) throw new Error('第 ' + t.v + ' 行没有值');
+      return v;
+    }
+
+    if (t.t === 'id'){
+      p++;
+      if (peek() && peek().t === '('){
+        const fn = FUNCS[t.v] || FUNCS[t.v.toLowerCase()];
+        if (!fn) throw txtErr('没有函数 ' + t.v);
+        p++;
+        const args = [];
+        const refArgs = [];
+        if (peek() && peek().t !== ')'){
+          for (;;){
+            const start = p;
+            /* $1:$3 区间 */
+            if (peek() && peek().t === 'ref' && tokens[p+1] && tokens[p+1].t === ':' &&
+                tokens[p+2] && tokens[p+2].t === 'ref'){
+              const a = tokens[p].v, b = tokens[p+2].v;
+              const lo = Math.min(a, b), hi = Math.max(a, b);
+              for (let k = lo; k <= hi; k++){
+                const v = env.ref(k);
+                if (typeof v === 'number') args.push(v);
+              }
+              p += 3;
+              refArgs.push(null);
+            } else {
+              const v = expr();
+              args.push(v);
+              refArgs.push(p - start === 1 && tokens[start].t === 'ref' ? tokens[start].v : null);
+            }
+            if (peek() && peek().t === ','){ p++; continue; }
+            break;
+          }
+        }
+        if (!peek() || peek().t !== ')') throw new Error('括号没闭合');
+        p++;
+
+        /* sum($1,$3) 视为 1~3 行区间，沿用参考 App 的习惯 */
+        if ((t.v === 'sum' || t.v === 'Sum') && refArgs.length === 2 &&
+            refArgs[0] !== null && refArgs[1] !== null &&
+            refArgs[0] !== refArgs[1] && args.length === 2){
+          const lo = Math.min(refArgs[0], refArgs[1]);
+          const hi = Math.max(refArgs[0], refArgs[1]);
+          let total = 0;
+          for (let k = lo; k <= hi; k++){
+            const v = env.ref(k);
+            if (typeof v === 'number') total += v;
+          }
+          return total;
+        }
+        return fn(args);
+      }
+
+      const v = env.vars(t.v);
+      if (v === undefined) throw txtErr('未定义「' + t.v + '」');
+      return v;
+    }
+
+    throw new Error('表达式不完整');
+  }
+
+  const v = expr();
+  if (p < tokens.length){
+    const bad = tokens[p];
+    throw txtErr('多余的「' + (bad.v !== undefined ? bad.v : bad.t) + '」');
+  }
+  return v;
+}
+
+function fmtValue(n){
+  if (typeof n !== 'number' || !isFinite(n)) return '—';
+  if (n === 0) return '0';
+  const abs = Math.abs(n);
+  if (abs >= 1e13 || abs < 1e-9) return n.toExponential(4);
+  let s;
+  if (abs >= 1) s = String(Math.round(n * 1e6) / 1e6);
+  else s = String(Math.round(n * 1e12) / 1e12);
+  if (s.indexOf('e') >= 0) return n.toExponential(4);
+  if (s === '-0') return '0';
+  const neg = s.charAt(0) === '-';
+  if (neg) s = s.slice(1);
+  const parts = s.split('.');
+  const ip = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return (neg ? '-' : '') + ip + (parts[1] ? '.' + parts[1] : '');
+}
+
+/* 拆一行：注释 / @中间式 / 左侧名称 / 表达式 */
+function findSep(s){
+  let depth = 0;
+  for (let i = 0; i < s.length; i++){
+    const c = s[i];
+    if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') depth--;
+    else if (depth === 0 && (c === '=' || c === ':')){
+      if (c === ':' && i > 0 && s[i-1] === '$') continue;
+      return i;
+    }
+  }
+  return -1;
+}
+
+function parseLine(raw){
+  const src = normalizeMath(raw);
+  const hi = src.indexOf('#');
+  const note = hi >= 0 ? src.slice(hi + 1).trim() : '';
+  let body = (hi >= 0 ? src.slice(0, hi) : src).trim();
+
+  if (!body) return { kind: note ? 'note' : 'blank', note: note, label: '', mid: false };
+
+  let mid = false;
+  if (body.charAt(0) === '@'){ mid = true; body = body.slice(1).trim(); }
+
+  let label = '';
+  const sp = findSep(body);
+  if (sp > 0){
+    label = body.slice(0, sp).trim();
+    body = body.slice(sp + 1).trim();
+  }
+
+  if (!body) return { kind:'note', note: note, label: label, mid: mid };
+
+  if (/^(subtotal|sub|st|小计|合计)$/i.test(body)){
+    return { kind:'subtotal', note: note, label: label, mid: mid };
+  }
+
+  const hasDigit = /\d/.test(body);
+  const hasOp = /[$+\-*/^%()√πΠ]/.test(body);
+  if (!hasDigit && !hasOp && !/\$/.test(body)){
+    /* 纯文字备注；但如果左边名字是已存在的量词，例如「总计」就还是算式 */
+    return { kind:'note', note: note, label: label, mid: mid };
+  }
+
+  return { kind:'expr', expr: body, note: note, label: label, mid: mid };
+}
+
+/* 计算整篇：$n 引用可向后指，带循环检测 */
+function computeDoc(lines){
+  const n = lines.length;
+  const parsed = new Array(n);
+  for (let i = 0; i < n; i++) parsed[i] = parseLine(lines[i]);
+
+  const labelMap = Object.create(null);
+  for (let i = 0; i < n; i++){
+    const L = parsed[i].label;
+    if (L && /^[A-Za-z_\u4e00-\u9fa5][A-Za-z0-9_\u4e00-\u9fa5]*$/.test(L) && !(L in labelMap)){
+      labelMap[L] = i;
+    }
+  }
+
+  const memo = new Array(n).fill(undefined);
+  const state = new Array(n).fill(0);
+  const errs = new Array(n).fill(null);
+  const plains = new Array(n).fill(false);   /* 认不出来、按普通文本处理的整行 */
+  const ignored = new Array(n).fill('');     /* 行首被忽略、没有参与计算的文字 */
+
+  const subs = [];
+  for (let i = 0; i < n; i++) if (parsed[i].kind === 'subtotal') subs.push(i);
+
+  function blockStart(i){
+    let start = 0;
+    for (let k = 0; k < subs.length; k++){
+      if (subs[k] < i) start = subs[k] + 1; else break;
+    }
+    return start;
+  }
+
+  function valueOf(i){
+    if (i < 0 || i >= n) return null;
+    if (state[i] === 2) return memo[i];
+    if (state[i] === 1){ errs[i] = '循环引用'; memo[i] = null; state[i] = 2; return null; }
+    state[i] = 1;
+    const P = parsed[i];
+    let v = null;
+
+    if (P.kind === 'subtotal'){
+      v = 0;
+      const start = blockStart(i);
+      for (let j = start; j < i; j++){
+        if (parsed[j].kind !== 'expr') continue;
+        const x = valueOf(j);
+        if (typeof x === 'number') v += x;
+      }
+    } else if (P.kind === 'expr'){
+      const env = {
+        ref: function (lineNo){ return valueOf(lineNo - 1); },
+        vars: function (name){
+          if (name === 'prev') return valueOf(i - 1);
+          if (name in labelMap) return valueOf(labelMap[name]);
+          return undefined;
+        }
+      };
+      try {
+        v = evalExpr(P.expr, env);
+        if (typeof v !== 'number' || !isFinite(v)){ errs[i] = '结果无效'; v = null; }
+      } catch (e){
+        /* 行首认不出来的词当标签忽略，剩下的继续算：fsdger 6+4 → 10 */
+        let ok = false;
+        if (e.isText){
+          let rest = P.expr, cut = '';
+          for (let g = 0; g < 6; g++){
+            const m = /^([A-Za-z_\u4e00-\u9fa5][A-Za-z0-9_\u4e00-\u9fa5]*)\s+/.exec(rest);
+            if (!m) break;
+            const w = m[1];
+            if (FUNCS[w] || FUNCS[w.toLowerCase()] || w === 'prev' || (w in labelMap)) break;
+            cut += m[0];
+            rest = rest.slice(m[0].length);
+            try {
+              const v2 = evalExpr(rest, env);
+              if (typeof v2 === 'number' && isFinite(v2)){ v = v2; ignored[i] = cut; ok = true; }
+              break;
+            } catch (e2){ /* 还不够，接着剥下一个词 */ }
+          }
+        }
+        if (!ok){
+          if (e.isText) plains[i] = true;
+          else errs[i] = e.message;
+          v = null;
+        }
+      }
+    }
+    memo[i] = v;
+    state[i] = 2;
+    return v;
+  }
+
+  for (let i = 0; i < n; i++) valueOf(i);
+
+  /* 被小计覆盖的行，不再重复计入总数 */
+  const covered = new Array(n).fill(false);
+  for (let k = 0; k < subs.length; k++){
+    const s = subs[k];
+    const start = blockStart(s);
+    for (let j = start; j < s; j++) covered[j] = true;
+  }
+
+  /* 区间汇总行（sum($1,$3) / sum($1:$3)）同样吸收它统计的那些行 */
+  const AGG_RE = /^\s*sum\s*\(\s*\$(\d+)\s*[:,]\s*\$(\d+)\s*\)\s*$/i;
+  for (let i = 0; i < n; i++){
+    if (parsed[i].kind !== 'expr') continue;
+    const m = AGG_RE.exec(parsed[i].expr);
+    if (!m) continue;
+    const a = Math.min(+m[1], +m[2]);
+    const b = Math.max(+m[1], +m[2]);
+    for (let j = a - 1; j <= b - 1 && j < n; j++) if (j !== i) covered[j] = true;
+  }
+
+  let total = 0;
+  const rows = new Array(n);
+  for (let i = 0; i < n; i++){
+    const P = parsed[i];
+    const v = memo[i];
+    const bad = errs[i];
+    let display = '';
+    let cls = '';
+    if (typeof v === 'number'){
+      display = fmtValue(v);
+      if (v < 0) cls = 'neg';
+      else if (v === 0) cls = 'zero';
+    } else if (bad){
+      display = bad;
+      cls = 'err';
+    }
+    rows[i] = { kind: P.kind, value: v, error: bad, display: display, cls: cls, mid: P.mid,
+                plain: plains[i], ignoredText: ignored[i] };
+    if (P.mid) continue;
+    if (P.kind !== 'expr' && P.kind !== 'subtotal') continue;
+    if (P.kind === 'expr' && covered[i]) continue;
+    if (typeof v === 'number') total += v;
+  }
+
+  return { rows: rows, total: total };
+}
+
+/* ===================== CORE END ===================== */
+
+(function () {
+  const listEl = document.getElementById('list');
+  const totalEl = document.getElementById('total');
+  const titleEl = document.getElementById('title');
+  const padEl = document.getElementById('pad');
+  const tabsEl = document.getElementById('tabs');
+  const maskEl = document.getElementById('mask');
+  const sheetEl = document.getElementById('sheet');
+  const toastEl = document.getElementById('toast');
+  const statusEl = document.querySelector('.statusbar');
+  const selBarEl = document.getElementById('selbar');
+  const selInfoEl = document.getElementById('selInfo');
+
+  const STORE = 'sumline.docs.v1';
+  const DEMO = [
+    '缓存k: 429',
+    '未缓存k: 89',
+    '输出k: 15',
+    '',
+    '0.02/1000#缓存价/k',
+    '1/1000#未缓存价/k',
+    '4/1000#输出价/k',
+    '',
+    '$1 * $5#缓存Y',
+    '$2 * $6#未缓Y',
+    '$3 * $7#输出Y',
+    '',
+    '$9 + $10 + $11#总Y'
+  ].join('\n');
+
+  const S = {
+    docs: [],
+    activeId: null,
+    calc: null
+  };
+
+  let mode = 'num';
+  let active = -1;
+  let ed = null;
+  let undoStack = [];
+  let saveTimer = null;
+  let undoTimer = null;
+  let saveErrNotified = false;
+
+  /* 多行选择状态 */
+  let selMode = false;
+  let selAnchor = -1;
+  let selA = -1, selB = -1;
+  let selTapped = false;   /* 第一次点击重新定起点，第二次起才按区间选 */
+
+  /* ---------- 存储 ---------- */
+  function doc(){
+    for (let i = 0; i < S.docs.length; i++) if (S.docs[i].id === S.activeId) return S.docs[i];
+    return null;
+  }
+  function lines(){ const d = doc(); return d ? d.lines : []; }
+
+  function loadStore(){
+    let raw = null;
+    try { raw = localStorage.getItem(STORE); } catch (e) { raw = null; }
+    if (raw){
+      try {
+        const data = JSON.parse(raw);
+        if (data && Array.isArray(data.docs) && data.docs.length){
+          S.docs = data.docs.map(function (d) {
+            return {
+              id: d.id || String(Date.now() + Math.random()),
+              title: d.title || '未命名',
+              lines: Array.isArray(d.lines) ? d.lines : String(d.text || '').split('\n'),
+              ts: d.ts || Date.now(),
+              showTotal: !!d.showTotal
+            };
+          });
+          S.activeId = data.activeId;
+        }
+      } catch (e) { /* 坏数据就重建 */ }
+    }
+    if (!S.docs.length){
+      S.docs = [{ id: 'd1', title: 'Sumline 示例', lines: DEMO.split('\n'), ts: Date.now() }];
+      S.activeId = 'd1';
+    }
+    if (!doc()) S.activeId = S.docs[0].id;
+  }
+
+  function persist(){
+    try {
+      localStorage.setItem(STORE, JSON.stringify({
+        docs: S.docs, activeId: S.activeId
+      }));
+      setSaveState('saved');
+      return true;
+    } catch (e) {
+      setSaveState('error');
+      if (!saveErrNotified){
+        saveErrNotified = true;
+        toast('保存失败：浏览器存储不可用');
+      }
+      return false;
+    }
+  }
+
+  function setSaveState(state){
+    const el = document.getElementById('saveState');
+    if (!el) return;
+    if (state === 'error'){
+      el.classList.add('err');
+      el.textContent = '保存失败';
+      el.title = '浏览器存储不可用（隐私模式或空间已满）';
+      return;
+    }
+    el.classList.remove('err');
+    el.title = '';
+    const d = new Date();
+    const txt = '已保存 ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+    if (el.textContent !== txt) el.textContent = txt;
+  }
+
+  function pad2(n){ return (n < 10 ? '0' : '') + n; }
+
+  function saveSoon(){
+    touch();                 /* 有改动就更新最近修改时间 */
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(persist, 250);
+  }
+
+  function touch(){
+    const d = doc();
+    if (d) d.ts = Date.now();
+  }
+
+  /* ---------- 渲染 ---------- */
+  function esc(s){
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function highlight(raw){
+    let html = '';
+    let i = 0;
+    const cut = raw.indexOf('#');
+    const body = cut >= 0 ? raw.slice(0, cut) : raw;
+    while (i < body.length){
+      const c = body[i];
+      if (c === ' '){
+        let j = i + 1;
+        while (j < body.length && body[j] === ' ') j++;
+        html += '<span class="t">' + esc(body.slice(i, j)) + '</span>';
+        i = j;
+        continue;
+      }
+      if (c === '$' && /\d/.test(body[i + 1] || '')){
+        let j = i + 1;
+        while (j < body.length && /\d/.test(body[j])) j++;
+        html += '<i class="r">' + esc(body.slice(i, j)) + '</i>';
+        i = j;
+        continue;
+      }
+      if (/[0-9]/.test(c) || (c === '.' && /\d/.test(body[i + 1] || ''))){
+        const m = NUM_RE.exec(body.slice(i));
+        if (m){ html += '<i class="n">' + esc(m[0]) + '</i>'; i += m[0].length; continue; }
+      }
+      if ('+-*/^%(),:=×÷−＋－＊／'.indexOf(c) >= 0 || 'πΠ√'.indexOf(c) >= 0){
+        let cls = 'o';                                   /* 括号、逗号、等号：灰 */
+        if ('^%πΠ√'.indexOf(c) >= 0) cls = 's';           /* 数学符号：蓝 */
+        else if ('+-*/×÷−＋－＊／'.indexOf(c) >= 0) cls = 'op';  /* 加减乘除：蓝 */
+        html += '<i class="' + cls + '">' + esc(c) + '</i>';
+        i++;
+        continue;
+      }
+      /* 函数名：后面紧跟 ( 且是已知函数 */
+      const wm = /^[A-Za-z_\u4e00-\u9fa5][A-Za-z0-9_\u4e00-\u9fa5]*/.exec(body.slice(i));
+      if (wm && body.charAt(i + wm[0].length) === '(' && FUNCS[wm[0].toLowerCase()]){
+        html += '<i class="f">' + esc(wm[0]) + '</i>';
+        i += wm[0].length;
+        continue;
+      }
+      let j = i + 1;
+      while (j < body.length){
+        const d = body[j];
+        if (d === '$' || d === ' ' || /[0-9]/.test(d) ||
+            '+-*/^%(),:=×÷−＋－＊／πΠ√'.indexOf(d) >= 0) break;
+        j++;
+      }
+      html += '<span class="t">' + esc(body.slice(i, j)) + '</span>';
+      i = j;
+    }
+    if (cut >= 0) html += '<i class="c">' + esc(raw.slice(cut)) + '</i>';
+    return html;
+  }
+
+  function makeRow(i){
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.dataset.i = String(i);
+    row.innerHTML = '<span class="no">' + (i + 1) + '</span>' +
+                    '<div class="body"><div class="hl"></div></div>' +
+                    '<div class="res"></div>';
+    return row;
+  }
+
+  function renderList(){
+    if (selMode) exitSelect();   /* 行数变了，选择范围作废 */
+    active = -1;
+    ed = null;
+    const ls = lines();
+    listEl.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < ls.length; i++) frag.appendChild(makeRow(i));
+    listEl.appendChild(frag);
+    paintRows();
+  }
+
+  /* 只更新数值列，不动焦点 */
+  function paintRows(){
+    const ls = lines();
+    const calc = S.calc = computeDoc(ls);
+    for (let i = 0; i < ls.length; i++){
+      const row = listEl.children[i];
+      if (!row) continue;
+      const hl = row.querySelector('.hl');
+      if (hl){
+        const raw = ls[i] || '';
+        const ig = calc.rows[i].ignoredText;
+        if (ig && raw.indexOf(ig) === 0){
+          hl.innerHTML = '<i class="ig">' + esc(ig) + '</i>' + highlight(raw.slice(ig.length));
+        } else {
+          hl.innerHTML = highlight(raw);
+        }
+        hl.classList.toggle('subl', calc.rows[i].kind === 'subtotal');
+        hl.classList.toggle('plain', !!calc.rows[i].plain);
+      }
+      const res = row.querySelector('.res');
+      const r = calc.rows[i];
+      res.className = 'res' + (r.cls ? ' ' + r.cls : '');
+      res.textContent = r.display;
+      res.title = r.error || r.display;
+    }
+    paintTotal();
+  }
+
+  /* ---------- 总数：点一下显示，再点收起（每个本子各自记住） ---------- */
+  const totalBoxEl = document.querySelector('.total');
+
+  function totalOn(){
+    const d = doc();
+    return !!(d && d.showTotal);
+  }
+
+  function paintTotal(){
+    const v = S.calc ? S.calc.total : 0;
+    const on = totalOn();
+    totalEl.textContent = on ? fmtValue(v) : '••••';
+    totalEl.className = (on && v < 0) ? 'neg' : (on ? '' : 'masked');
+    totalBoxEl.classList.toggle('show', on);
+  }
+
+  totalBoxEl.addEventListener('click', function () {
+    const d = doc();
+    if (!d) return;
+    d.showTotal = !d.showTotal;
+    persist();
+    paintTotal();
+  });
+  /* ---------- 编辑 ---------- */
+  function deactivate(){
+    if (!ed) return;
+    const i = active;
+    if (i >= 0 && lines()[i] !== undefined) lines()[i] = ed.value;
+    const row = listEl.children[i];
+    if (row){
+      const hl = row.querySelector('.hl');
+      if (hl){
+        hl.style.display = '';
+        hl.innerHTML = highlight(lines()[i] || '');
+      }
+      row.classList.remove('active');
+    }
+    if (ed.parentNode) ed.parentNode.removeChild(ed);
+    ed = null;
+    active = -1;
+    paintRows();
+  }
+
+  function activate(i, caret){
+    const ls = lines();
+    if (i < 0 || i >= ls.length) return;
+    if (active === i && ed){ if (caret != null) ed.setSelectionRange(caret, caret); return; }
+    deactivate();
+    active = i;
+    const row = listEl.children[i];
+    row.classList.add('active');
+    const hl = row.querySelector('.hl');
+    hl.innerHTML = highlight(ls[i]);
+
+    const ta = document.createElement('textarea');
+    ta.className = 'ed';
+    ta.value = ls[i];
+    ta.rows = 1;
+    ta.spellcheck = false;
+    ta.setAttribute('autocomplete', 'off');
+    ta.setAttribute('autocorrect', 'off');
+    ta.setAttribute('autocapitalize', 'off');
+    ta.setAttribute('inputmode', mode === 'text' ? 'text' : 'none');
+    row.querySelector('.body').appendChild(ta);
+    ed = ta;
+
+    const pos = caret == null ? ta.value.length : caret;
+    ta.focus();
+    try { ta.setSelectionRange(pos, pos); } catch (e) {}
+
+    ta.addEventListener('input', function () {
+      ls[i] = ta.value;
+      paintRows();
+      saveSoon();
+      queueUndo();
+    });
+    ta.addEventListener('keydown', function (e) { onKey(e, ta, i); });
+    /* 粘贴多行文本：拆成多行，后面的引用一起顺移 */
+    ta.addEventListener('paste', function (e) {
+      const cd = e.clipboardData || window.clipboardData;
+      if (!cd) return;
+      const text = cd.getData('text') || cd.getData('Text') || '';
+      if (text.indexOf('\n') < 0 && text.indexOf('\r') < 0) return;
+      e.preventDefault();
+      pasteMultiline(i, ta, text);
+    });
+    ta.addEventListener('blur', function () {
+      if (active === i) saveSoon();
+    });
+
+    const r = row.getBoundingClientRect();
+    const lr = listEl.getBoundingClientRect();
+    if (r.bottom > lr.bottom - 10) listEl.scrollTop += (r.bottom - lr.bottom) + 40;
+    if (r.top < lr.top) listEl.scrollTop -= (lr.top - r.top) + 10;
+  }
+
+  /* ---------- 行号跟随 ----------
+     结构性改动（插行/删行）时改写文本里的 $n，让引用继续指着原来那一行。
+     规则照 Excel：插行 → 后面的行号 +1；删行 → 后面的 -1；指向被删那行的 → $0（显式报错）。 */
+  function remapRefs(text, map){
+    const cut = text.indexOf('#');
+    const body = cut >= 0 ? text.slice(0, cut) : text;
+    const tail = cut >= 0 ? text.slice(cut) : '';
+    const out = body.replace(/\$(\d+)/g, function (m, d) {
+      const to = map(parseInt(d, 10));
+      return to === null ? m : '$' + to;
+    });
+    return out + tail;
+  }
+
+  function shiftForInsert(atLineNo, count){
+    const ls = lines();
+    for (let i = 0; i < ls.length; i++){
+      ls[i] = remapRefs(ls[i], function (n) { return n >= atLineNo ? n + count : null; });
+    }
+  }
+
+  function shiftForDelete(delNo){
+    const ls = lines();
+    for (let i = 0; i < ls.length; i++){
+      ls[i] = remapRefs(ls[i], function (n) {
+        if (n === delNo) return 0;
+        return n > delNo ? n - 1 : null;
+      });
+    }
+  }
+
+  /* 粘贴多行：一段文本拆成多行，插进当前位置，后面的引用跟着顺移 */
+  const PASTE_MAX = 400;
+
+  function pasteMultiline(i, ta, text){
+    const v = ta.value;
+    const pos = ta.selectionStart, end = ta.selectionEnd;
+    let parts = String(text).replace(/\r\n?/g, '\n').split('\n');
+    while (parts.length > 1 && parts[parts.length - 1] === '') parts.pop();
+    if (parts.length > PASTE_MAX){
+      parts = parts.slice(0, PASTE_MAX);
+      toast('一次最多粘贴 ' + PASTE_MAX + ' 行');
+    }
+    if (!parts.length) return;
+
+    const left = v.slice(0, pos), right = v.slice(end);
+    const out = [left + parts[0]];
+    for (let k = 1; k < parts.length; k++) out.push(parts[k]);
+    out[out.length - 1] += right;
+
+    const ls = lines();
+    const added = out.length - 1;
+    ls.splice.apply(ls, [i, 1].concat(out));
+    /* 光标在行首时原内容被挤到最后一行，引用要跟着走 */
+    if (added > 0) shiftForInsert(left === '' && v !== '' ? i + 1 : i + 2, added);
+
+    renderList();
+    activate(i + out.length - 1, parts[parts.length - 1].length);
+    touch(); saveSoon(); pushUndo();
+  }
+
+  /* 在光标处断行，下半截变成新的一行 */
+  function splitAtCaret(ta, i){
+    const pos = ta.selectionStart;
+    const v = ta.value;
+    const head = v.slice(0, pos), tail = v.slice(pos);
+    const ls = lines();
+    ls[i] = head;
+    ls.splice(i + 1, 0, tail);
+    /* 在行首回车 = 内容整体下移一行，原来那行的引用要跟着走；
+       其它位置回车 = 本行内容留在原行，只影响它下面的行 */
+    const moved = pos === 0 && v.length > 0;
+    shiftForInsert(moved ? i + 1 : i + 2, 1);
+    renderList();
+    activate(i + 1, 0);
+    touch(); saveSoon(); pushUndo();
+  }
+
+  function onKey(e, ta, i){
+    if (e.isComposing) return;
+    if (e.key === 'Enter'){
+      e.preventDefault();
+      splitAtCaret(ta, i);
+      return;
+    }
+    if (e.key === 'Backspace' && ta.selectionStart === 0 && ta.selectionEnd === 0 && i > 0){
+      e.preventDefault();
+      const ls = lines();
+      const prev = ls[i - 1];
+      const pos = prev.length;
+      ls[i - 1] = prev + ls[i];
+      ls.splice(i, 1);
+      shiftForDelete(i + 1);
+      renderList();
+      activate(i - 1, pos);
+      touch(); saveSoon(); pushUndo();
+      return;
+    }
+    if (e.key === 'ArrowUp' && ta.selectionStart === 0 && i > 0){
+      e.preventDefault();
+      activate(i - 1, lines()[i - 1].length);
+      return;
+    }
+    if (e.key === 'ArrowDown' && ta.selectionStart === ta.value.length && i < lines().length - 1){
+      e.preventDefault();
+      activate(i + 1, lines()[i + 1].length);
+    }
+  }
+
+  /* ---------- 撤销 ---------- */
+  function snapshot(){ return JSON.stringify(lines()); }
+
+  function pushUndo(){
+    const snap = snapshot();
+    if (undoStack[undoStack.length - 1] === snap) return;
+    undoStack.push(snap);
+    if (undoStack.length > 60) undoStack.shift();
+  }
+
+  function queueUndo(){
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(pushUndo, 700);
+  }
+
+  function doUndo(){
+    if (!undoStack.length) return toast('没有可撤销的操作');
+    const snap = undoStack.pop();
+    const d = doc();
+    if (!d) return;
+    d.lines = JSON.parse(snap);
+    renderList();
+    saveSoon();
+    toast('已撤销');
+  }
+
+  /* ---------- 键盘 ---------- */
+  function ensureActive(){
+    if (active >= 0 && ed) return ed;
+    if (!lines().length){ doc().lines = ['']; renderList(); }
+    activate(lines().length - 1, lines()[lines().length - 1].length);
+    return ed;
+  }
+
+  function insert(text){
+    const ta = ensureActive();
+    if (!ta) return;
+    const s = ta.selectionStart, e2 = ta.selectionEnd;
+    ta.setRangeText(text, s, e2, 'end');
+    ta.dispatchEvent(new Event('input'));
+    ta.focus();
+  }
+
+  function del(){
+    const ta = ensureActive();
+    if (!ta) return;
+    const s = ta.selectionStart, e2 = ta.selectionEnd;
+    if (s !== e2) ta.setRangeText('', s, e2, 'end');
+    else if (s > 0) ta.setRangeText('', s - 1, s, 'end');
+    else if (active > 0){
+      ta.setSelectionRange(0, 0);
+      ta.dispatchEvent(new KeyboardEvent('keydown', { key:'Backspace', bubbles:true }));
+      return;
+    }
+    ta.dispatchEvent(new Event('input'));
+    ta.focus();
+  }
+
+  function newLine(){
+    const ta = ensureActive();
+    if (!ta) return;
+    splitAtCaret(ta, active);
+  }
+
+  /* 三个键盘共用一套事件：data-fn 插函数名并补括号，data-ins 直接插文本 */
+  function insertCall(name){
+    insert(name + '()');
+    if (ed && ed.selectionStart > 0){
+      const p = ed.selectionStart - 1;
+      try { ed.setSelectionRange(p, p); } catch (e) {}
+    }
+  }
+
+  padEl.addEventListener('click', function (e) {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.fn) return insertCall(b.dataset.fn);
+    if (b.dataset.ins != null) return insert(b.dataset.ins);
+    if (b.dataset.del) return del();
+    if (b.dataset.enter) return newLine();
+  });
+
+  tabsEl.addEventListener('click', function (e) {
+    const b = e.target.closest('button');
+    if (!b) return;
+    setMode(b.dataset.mode);
+  });
+
+  function setMode(m){
+    mode = m;
+    const btns = tabsEl.querySelectorAll('button');
+    for (let i = 0; i < btns.length; i++) btns[i].classList.toggle('on', btns[i].dataset.mode === m);
+
+    if (m === 'text'){
+      padEl.style.display = 'none';
+      if (!ed) ensureActive();
+      else {
+        ed.setAttribute('inputmode', 'text');
+        ed.blur();
+        setTimeout(function () { if (ed){ ed.focus(); ed.setSelectionRange(ed.value.length, ed.value.length); } }, 30);
+      }
+    } else {
+      padEl.style.display = '';
+      padEl.dataset.mode = m;
+      if (ed){
+        ed.setAttribute('inputmode', 'none');
+        ed.blur();
+        setTimeout(function () { if (ed) ed.focus(); }, 30);
+      }
+    }
+  }
+
+  /* 把点击位置换算成文字里的第几个字符，这样点哪儿光标就落哪儿 */
+  function caretFromPoint(x, y, hl){
+    const rect = hl.getBoundingClientRect();
+    if (y < rect.top - 2 || y > rect.bottom + 2 || x < rect.left - 6 || x > rect.right + 24) return null;
+    let range = null;
+    try {
+      if (document.caretRangeFromPoint){
+        range = document.caretRangeFromPoint(x, y);
+      } else if (document.caretPositionFromPoint){
+        const pos = document.caretPositionFromPoint(x, y);
+        if (pos && pos.offsetNode){
+          range = document.createRange();
+          range.setStart(pos.offsetNode, pos.offset);
+        }
+      }
+    } catch (err) { return null; }
+    if (!range || !hl.contains(range.startContainer)) return null;
+    const pre = document.createRange();
+    pre.selectNodeContents(hl);
+    pre.setEnd(range.startContainer, range.startOffset);
+    return pre.toString().length;
+  }
+
+  /* ---------- 列表交互 ---------- */
+  listEl.addEventListener('click', function (e) {
+    if (selMode){
+      const r = e.target.closest('.row');
+      if (!r) return;
+      const i = parseInt(r.dataset.i, 10);
+      if (isNaN(i)) return;
+      if (!selTapped){ selAnchor = i; selTapped = true; }
+      selA = Math.min(selAnchor, i);
+      selB = Math.max(selAnchor, i);
+      paintSelection();
+      return;
+    }
+    const res = e.target.closest('.res');
+    if (res && res.textContent && !res.classList.contains('err')){
+      copyText(res.textContent);
+      return toast('已复制 ' + res.textContent);
+    }
+    const row = e.target.closest('.row');
+    if (row){
+      const i = parseInt(row.dataset.i, 10);
+      if (i === active) return;
+      activate(i, caretFromPoint(e.clientX, e.clientY, row.querySelector('.hl')));
+      return;
+    }
+    /* 点空白处：末尾加一行 */
+    const ls = lines();
+    ls.push('');
+    renderList();
+    activate(ls.length - 1, 0);
+    saveSoon();
+  });
+
+  function copyText(text){
+    if (navigator.clipboard && window.isSecureContext){
+      navigator.clipboard.writeText(text).catch(function () { legacyCopy(text); });
+    } else {
+      legacyCopy(text);
+    }
+  }
+  function legacyCopy(text){
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    } catch (e) {}
+  }
+
+  /* ---------- 多行选择 ---------- */
+  function enterSelect(i){
+    deactivate();
+    selMode = true;
+    selAnchor = Math.max(0, i);
+    selA = selB = selAnchor;
+    selTapped = false;
+    statusEl.style.display = 'none';
+    selBarEl.hidden = false;
+    padEl.style.display = 'none';
+    paintSelection();
+  }
+
+  function exitSelect(){
+    if (!selMode) return;
+    selMode = false;
+    selA = selB = -1;
+    statusEl.style.display = '';
+    selBarEl.hidden = true;
+    padEl.style.display = mode === 'text' ? 'none' : '';
+    paintSelection();
+  }
+
+  function paintSelection(){
+    const rows = listEl.children;
+    for (let k = 0; k < rows.length; k++){
+      rows[k].classList.toggle('sel', selMode && k >= selA && k <= selB);
+    }
+    if (!selMode) return;
+    const n = Math.max(0, selB - selA + 1);
+    selInfoEl.textContent = n <= 1
+      ? '已选 1 行'
+      : '已选 ' + n + ' 行（第 ' + (selA + 1) + '–' + (selB + 1) + ' 行）';
+  }
+
+  function copySelection(withResult){
+    if (selA < 0 || selB < 0) return;
+    const ls = lines();
+    const calc = S.calc;
+    const out = [];
+    for (let i = selA; i <= selB; i++){
+      const text = ls[i] || '';
+      if (!withResult){ out.push(text); continue; }
+      const r = calc && calc.rows[i] ? calc.rows[i].display : '';
+      out.push(r ? text + '  =  ' + r : text);
+    }
+    copyText(out.join('\n'));
+    toast('已复制 ' + (selB - selA + 1) + ' 行');
+    exitSelect();
+  }
+
+  document.getElementById('selCancel').addEventListener('click', exitSelect);
+  document.getElementById('selCopy').addEventListener('click', function () { copySelection(false); });
+  document.getElementById('selCopyR').addEventListener('click', function () { copySelection(true); });
+
+  /* ---------- 顶栏 ---------- */
+  document.getElementById('btnNewDoc').addEventListener('click', newDoc);
+  document.getElementById('btnDelRow').addEventListener('click', deleteActiveRow);
+  document.getElementById('btnClear').addEventListener('click', clearDoc);
+
+  function newDoc(){
+    deactivate();
+    const d = { id: 'd' + Date.now(), title: '新本子', lines: [''], ts: Date.now() };
+    S.docs.push(d);
+    S.activeId = d.id;
+    afterDocChange();
+  }
+
+  function deleteActiveRow(){
+    if (active < 0) return toast('先点一行，再删');
+    const ls = lines();
+    const delNo = active + 1;
+    ls.splice(active, 1);
+    shiftForDelete(delNo);
+    if (!ls.length) ls.push('');
+    renderList();
+    saveSoon(); pushUndo();
+    toast('已删除第 ' + delNo + ' 行');
+  }
+
+  function clearDoc(){
+    const d = doc();
+    if (!d) return;
+    askConfirm('清空本子', '清空「' + d.title + '」的所有行？清空后可以用撤销找回一步。', '清空', true)
+      .then(function (ok) {
+        if (!ok) return;
+        pushUndo();
+        d.lines = [''];
+        renderList();
+        saveSoon();
+        toast('已清空');
+      });
+  }
+
+  document.getElementById('btnUndo').addEventListener('click', doUndo);
+
+  document.getElementById('btnSave').addEventListener('click', function () {
+    toast(persist() ? '已保存到本机' : '写入失败：浏览器存储不可用');
+  });
+
+  titleEl.addEventListener('click', function () { renameDoc(); });
+
+  function renameDoc(){
+    const d = doc();
+    if (!d) return;
+    askPrompt('重命名', '本子名称', d.title).then(function (name) {
+      if (name == null) return;
+      d.title = name.trim() || '未命名';
+      refreshTitle();
+      persist();
+      paintDrawer();
+    });
+  }
+
+  function refreshTitle(){
+    const d = doc();
+    const t = titleEl.querySelector('.t');
+    if (t) t.textContent = d ? d.title : 'Sumline';
+  }
+
+  /* ---------- 弹层 ---------- */
+  function openSheet(html){
+    sheetEl.innerHTML = html;
+    maskEl.hidden = false;
+  }
+  function closeSheet(){ maskEl.hidden = true; }
+  maskEl.addEventListener('click', function (e) { if (e.target === maskEl) closeSheet(); });
+
+  /* ---------- 页面内对话框（替代原生 confirm/prompt） ---------- */
+  const modalEl = document.getElementById('modal');
+  const modalTitleEl = document.getElementById('modalTitle');
+  const modalMsgEl = document.getElementById('modalMsg');
+  const modalInputEl = document.getElementById('modalInput');
+  const modalOkEl = document.getElementById('modalOk');
+  let modalResolve = null;
+
+  function showModal(opt){
+    return new Promise(function (resolve) {
+      modalResolve = resolve;
+      modalTitleEl.textContent = opt.title || '';
+      modalMsgEl.textContent = opt.message || '';
+      modalMsgEl.hidden = !opt.message;
+      const hasInput = opt.input != null;
+      modalInputEl.hidden = !hasInput;
+      if (hasInput) modalInputEl.value = opt.input;
+      modalOkEl.textContent = opt.ok || '确定';
+      modalOkEl.classList.toggle('danger', !!opt.danger);
+      modalEl.hidden = false;
+      if (hasInput) setTimeout(function () { modalInputEl.focus(); modalInputEl.select(); }, 60);
+    });
+  }
+
+  function settleModal(v){
+    if (modalEl.hidden) return;
+    modalEl.hidden = true;
+    const r = modalResolve;
+    modalResolve = null;
+    if (r) r(v);
+  }
+
+  function askConfirm(title, message, okText, danger){
+    return showModal({ title: title, message: message, ok: okText, danger: danger })
+      .then(function (v) { return v === true; });
+  }
+
+  function askPrompt(title, message, value){
+    return showModal({ title: title, message: message, input: value || '' })
+      .then(function (v) { return v === null ? null : String(v); });
+  }
+
+  modalOkEl.addEventListener('click', function () {
+    settleModal(modalInputEl.hidden ? true : modalInputEl.value);
+  });
+  document.getElementById('modalCancel').addEventListener('click', function () { settleModal(null); });
+
+  /* 导出方式选择 */
+  const chooseEl = document.getElementById('choose');
+  function openChoose(){ chooseEl.hidden = false; }
+  function closeChoose(){ chooseEl.hidden = true; }
+
+  chooseEl.addEventListener('click', function (e) {
+    if (e.target === chooseEl){ closeChoose(); return; }
+    const b = e.target.closest('[data-fmt]');
+    if (!b) return;
+    const fmt = b.dataset.fmt;
+    const act = b.dataset.act || 'share';
+    closeChoose();
+    if (fmt === 'txt') return exportText();
+    if (fmt === 'csv') return exportResultCsv(act);
+    if (fmt === 'png') return exportResultImage('png', act);
+    if (fmt === 'webp') return exportResultImage('webp', act);
+  });
+  document.getElementById('chooseCancel').addEventListener('click', closeChoose);
+  modalEl.addEventListener('click', function (e) { if (e.target === modalEl) settleModal(null); });
+  modalInputEl.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter'){ e.preventDefault(); settleModal(modalInputEl.value); }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') settleModal(null);
+  });
+
+  /* ---------- 左侧本子抽屉 ---------- */
+  const drawerMaskEl = document.getElementById('drawerMask');
+  const drawerEl = document.getElementById('drawer');
+  const drawerListEl = document.getElementById('drawerList');
+  const docCountEl = document.getElementById('docCount');
+
+  /* 相对时间：刚刚 / 12 分钟前 / 14:30 / 昨天 / 11月26日 / 2025-11-26 */
+  function relTime(ts){
+    if (!ts) return '';
+    const now = Date.now();
+    const diff = Math.max(0, now - ts);
+    const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
+    if (diff < 2 * MIN) return '刚刚';
+    if (diff < HOUR) return Math.floor(diff / MIN) + ' 分钟前';
+    const d = new Date(ts), n = new Date(now);
+    if (d.toDateString() === n.toDateString()) return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+    if (diff < 2 * DAY) return '昨天';
+    if (d.getFullYear() === n.getFullYear()) return (d.getMonth() + 1) + '月' + d.getDate() + '日';
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+
+  function paintDrawer(){
+    const sorted = S.docs.slice().sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+    drawerListEl.innerHTML = sorted.map(function (d) {
+      return '<button class="item' + (d.id === S.activeId ? ' on' : '') + '" data-open="' + d.id + '">' +
+             '<span class="k">' + esc(d.title) + '</span>' +
+             '<span class="meta">' + d.lines.length + ' 行 · ' + relTime(d.ts) + '</span></button>';
+    }).join('') || '<div class="empty-tip">还没有本子，点下面新建</div>';
+    docCountEl.textContent = S.docs.length + ' 本';
+  }
+
+  let drawerTimer = null;
+
+  function openDrawer(){
+    clearTimeout(drawerTimer);   /* 关到一半又打开时，别被延迟的隐藏顶掉 */
+    paintDrawer();
+    drawerMaskEl.classList.remove('closing');
+    drawerMaskEl.hidden = false;
+  }
+
+  function closeDrawer(){
+    if (drawerMaskEl.hidden) return;
+    drawerMaskEl.classList.add('closing');
+    drawerTimer = setTimeout(function () {
+      drawerMaskEl.hidden = true;
+      drawerMaskEl.classList.remove('closing');
+    }, 180);
+  }
+
+  document.getElementById('btnDocs').addEventListener('click', openDrawer);
+  document.getElementById('drawerClose').addEventListener('click', closeDrawer);
+  drawerMaskEl.addEventListener('click', function (e) {
+    if (e.target === drawerMaskEl) closeDrawer();
+  });
+
+  /* 点一下切换本子；长按呼出该本子的操作菜单 */
+  let lpTimer = null, lpFired = false, lpX = 0, lpY = 0;
+
+  function lpCancel(){
+    clearTimeout(lpTimer);
+    lpTimer = null;
+  }
+
+  drawerListEl.addEventListener('pointerdown', function (e) {
+    const b = e.target.closest('[data-open]');
+    if (!b) return;
+    lpFired = false;
+    lpX = e.clientX; lpY = e.clientY;
+    clearTimeout(lpTimer);
+    lpTimer = setTimeout(function () {
+      lpFired = true;
+      if (navigator.vibrate) { try { navigator.vibrate(12); } catch (err) {} }
+      showDocMenu(b.dataset.open);
+    }, 480);
+  });
+  drawerListEl.addEventListener('pointermove', function (e) {
+    if (!lpTimer) return;
+    if (Math.abs(e.clientX - lpX) > 8 || Math.abs(e.clientY - lpY) > 8) lpCancel();
+  });
+  drawerListEl.addEventListener('pointerup', lpCancel);
+  drawerListEl.addEventListener('pointercancel', lpCancel);
+  drawerListEl.addEventListener('pointerleave', lpCancel);
+  drawerListEl.addEventListener('contextmenu', function (e) {
+    const b = e.target.closest('[data-open]');
+    if (!b) return;
+    e.preventDefault();
+    showDocMenu(b.dataset.open);
+  });
+
+  drawerListEl.addEventListener('click', function (e) {
+    const b = e.target.closest('[data-open]');
+    if (!b) return;
+    if (lpFired){ lpFired = false; return; }   /* 长按后的这次点击要吞掉 */
+    switchDoc(b.dataset.open);
+    closeDrawer();
+  });
+
+  document.getElementById('drawerNew').addEventListener('click', function () {
+    newDoc();
+    closeDrawer();
+  });
+
+  document.getElementById('drawerDel').addEventListener('click', function () {
+    deleteDoc(doc());
+  });
+
+  function switchDoc(id){
+    if (id === S.activeId) return;
+    deactivate();
+    S.activeId = id;
+    afterDocChange();
+  }
+
+  function deleteDoc(d){
+    if (!d) return;
+    if (S.docs.length <= 1) return toast('至少留一个本子');
+    askConfirm('删除本子', '「' + d.title + '」删除后无法恢复。', '删除', true).then(function (ok) {
+      if (!ok) return;
+      const wasActive = d.id === S.activeId;
+      S.docs = S.docs.filter(function (x) { return x.id !== d.id; });
+      if (wasActive){
+        deactivate();
+        S.activeId = S.docs[0].id;
+        afterDocChange();
+      } else {
+        persist();
+      }
+      paintDrawer();
+      toast('已删除「' + d.title + '」');
+    });
+  }
+
+  function dupDoc(d){
+    const copy = {
+      id: 'd' + Date.now(),
+      title: d.title + ' 副本',
+      lines: d.lines.slice(),
+      ts: Date.now(),
+      showTotal: !!d.showTotal
+    };
+    S.docs.push(copy);
+    persist();
+    paintDrawer();
+    toast('已复制为「' + copy.title + '」');
+  }
+
+  let currentDocMenu = null;
+
+  function showDocMenu(id){
+    const d = S.docs.filter(function (x) { return x.id === id; })[0];
+    if (!d) return;
+    currentDocMenu = id;
+    openSheet('<h3>' + esc(d.title) + '</h3>' +
+      '<button class="item" data-doc="open"><span class="k">打开</span></button>' +
+      '<button class="item" data-doc="rename"><span class="k">重命名</span></button>' +
+      '<button class="item" data-doc="dup"><span class="k">复制本子</span></button>' +
+      '<button class="item" data-doc="json"><span class="k">导出这一个</span><span class="meta">.json</span></button>' +
+      '<button class="item" data-doc="csv"><span class="k">导出明细</span><span class="meta">.csv</span></button>' +
+      '<div class="sep"></div>' +
+      '<button class="item danger" data-doc="del"><span class="k">删除</span></button>');
+  }
+
+  document.getElementById('sheet').addEventListener('click', function (e) {
+    const b = e.target.closest('[data-doc]');
+    if (!b || !currentDocMenu) return;
+    const d = S.docs.filter(function (x) { return x.id === currentDocMenu; })[0];
+    const act = b.dataset.doc;
+    currentDocMenu = null;
+    closeSheet();
+    if (!d) return;
+    if (act === 'open'){
+      switchDoc(d.id);
+      closeDrawer();
+      return;
+    }
+    if (act === 'rename'){
+      askPrompt('重命名', '本子名称', d.title).then(function (name) {
+        if (name == null) return;
+        d.title = name.trim() || '未命名';
+        if (d.id === S.activeId) refreshTitle();
+        persist();
+        paintDrawer();
+      });
+      return;
+    }
+    if (act === 'dup') return dupDoc(d);
+    if (act === 'json') return exportDocJson(d);
+    if (act === 'csv') return exportCsv(d);
+    if (act === 'del') return deleteDoc(d);
+  });
+
+  /* 换本子后不能让撤销把上一本的快照恢复进来 */
+  function afterDocChange(){
+    closeSheet();
+    refreshTitle();
+    renderList();
+    undoStack.length = 0;
+    pushUndo();
+    persist();
+  }
+
+  /* ---------- 右上角小菜单（贴在按钮下方） ---------- */
+  const popEl = document.getElementById('popover');
+  const btnMoreEl = document.getElementById('btnMore');
+
+  function openPop(html, anchor){
+    popEl.innerHTML = html;
+    popEl.hidden = false;
+    const r = anchor.getBoundingClientRect();
+    const w = popEl.offsetWidth, h = popEl.offsetHeight;
+    let left = Math.round(r.right - w);
+    const maxLeft = window.innerWidth - w - 8;
+    if (left > maxLeft) left = maxLeft;
+    if (left < 8) left = 8;
+    let top = Math.round(r.bottom + 6);
+    if (top + h > window.innerHeight - 8) top = Math.max(8, Math.round(r.top - 6 - h));
+    popEl.style.left = left + 'px';
+    popEl.style.top = top + 'px';
+  }
+
+  function closePop(){ popEl.hidden = true; }
+
+  btnMoreEl.addEventListener('click', function () {
+    if (!popEl.hidden){ closePop(); return; }
+    const installed = window.matchMedia('(display-mode: standalone)').matches ||
+                      window.navigator.standalone === true;
+    openPop(
+      '<button class="item" data-more="copy"><span class="k">复制全文</span></button>' +
+      '<button class="item" data-more="select"><span class="k">选择多行复制</span></button>' +
+      '<button class="item" data-more="share"><span class="k">导出结果</span></button>' +
+      (installed ? '' : '<div class="sep"></div><button class="item" data-more="install"><span class="k">添加到主屏幕</span></button>') +
+      '<div class="sep"></div>' +
+      '<button class="item" data-more="backup"><span class="k">导出备份</span><span class="meta">.json</span></button>' +
+      '<button class="item" data-more="restore"><span class="k">导入备份</span><span class="meta">.json</span></button>' +
+      '<div class="sep"></div>' +
+      '<button class="item danger" data-more="clear"><span class="k">清空本子</span></button>',
+      btnMoreEl);
+  });
+
+  document.addEventListener('pointerdown', function (e) {
+    if (popEl.hidden) return;
+    if (e.target.closest('#popover') || e.target.closest('#btnMore')) return;
+    closePop();
+  });
+
+  function onMenuClick(e){
+    const b = e.target.closest('[data-more]');
+    if (!b) return;
+    const act = b.dataset.more;
+    closeSheet();
+    closePop();
+    const d = doc();
+    if (act === 'copy'){
+      copyText(d.lines.join('\n'));
+      return toast('全文已复制');
+    }
+    if (act === 'select') return enterSelect(active >= 0 ? active : 0);
+    if (act === 'share') return openChoose();
+    if (act === 'csv') return exportCsv(d);
+    if (act === 'install') return doInstall();
+    if (act === 'backup') return exportBackup();
+    if (act === 'restore'){ fileInput.click(); return; }
+    if (act === 'clear') return clearDoc();
+  }
+
+  document.getElementById('sheet').addEventListener('click', onMenuClick);
+  popEl.addEventListener('click', onMenuClick);
+
+  /* ---------- 备份 / 恢复 ---------- */
+  const fileInput = document.getElementById('fileInput');
+  let pendingImport = null;
+
+  function stamp(){
+    const d = new Date();
+    const p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) +
+           '-' + p(d.getHours()) + p(d.getMinutes());
+  }
+
+  /* 文件名里去掉不适合的字符，中文保留 */
+  function safeName(s){
+    const t = String(s || '').replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^-+|-+$/g, '');
+    return t.slice(0, 40) || 'sumline';
+  }
+
+  function exportCsv(docObj){
+    const calc = computeDoc(docObj.lines);
+    const rows = [['行', '表达式', '结果']];
+    for (let i = 0; i < docObj.lines.length; i++){
+      rows.push([i + 1, docObj.lines[i], calc.rows[i].display]);
+    }
+    rows.push(['', '总数', fmtValue(calc.total)]);
+    const csv = rows.map(function (r) {
+      return r.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(',');
+    }).join('\r\n');
+    download('sumline-' + safeName(docObj.title) + '-' + stamp() + '.csv', '\ufeff' + csv, 'text/csv');
+    toast('已导出「' + docObj.title + '」');
+  }
+
+  function exportDocJson(docObj){
+    const payload = {
+      app: 'sumline',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      activeId: docObj.id,
+      docs: [docObj]
+    };
+    download('sumline-' + safeName(docObj.title) + '-' + stamp() + '.json',
+             JSON.stringify(payload, null, 2), 'application/json');
+    toast('已导出「' + docObj.title + '」');
+  }
+
+  function exportBackup(){
+    if (ed && active >= 0) lines()[active] = ed.value;   /* 把没提交的编辑带上 */
+    const payload = {
+      app: 'sumline',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      activeId: S.activeId,
+      docs: S.docs
+    };
+    download('sumline-' + stamp() + '.json', JSON.stringify(payload, null, 2), 'application/json');
+    toast('已导出备份');
+  }
+
+  function normalizeImportedDoc(raw, i){
+    if (!raw || typeof raw !== 'object') return null;
+    let lines = Array.isArray(raw.lines)
+      ? raw.lines.map(function (x) { return String(x); })
+      : String(raw.text || '').split('\n');
+    if (!lines.length) return null;
+    if (lines.length > 5000) lines = lines.slice(0, 5000);
+    return {
+      id: (typeof raw.id === 'string' && raw.id) ? raw.id : 'imp' + Date.now() + '_' + i,
+      title: (typeof raw.title === 'string' && raw.title) ? raw.title : '导入的本子 ' + (i + 1),
+      lines: lines,
+      ts: typeof raw.ts === 'number' ? raw.ts : Date.now(),
+      showTotal: !!raw.showTotal
+    };
+  }
+
+  function readBackup(text){
+    let data;
+    try { data = JSON.parse(text); } catch (e) { return null; }
+    const list = Array.isArray(data) ? data : (data && Array.isArray(data.docs) ? data.docs : null);
+    if (!list) return null;
+    const docs = [];
+    for (let i = 0; i < list.length; i++){
+      const d = normalizeImportedDoc(list[i], i);
+      if (d) docs.push(d);
+    }
+    return docs;
+  }
+
+  function importDocs(docs, mode){
+    if (mode === 'replace'){
+      S.docs = docs;
+      S.activeId = docs[0].id;
+    } else {
+      for (let i = 0; i < docs.length; i++){
+        const d = docs[i];
+        let hit = -1;
+        for (let k = 0; k < S.docs.length; k++) if (S.docs[k].id === d.id) { hit = k; break; }
+        if (hit >= 0) S.docs[hit] = d; else S.docs.push(d);
+      }
+    }
+    if (!doc()) S.activeId = S.docs[0].id;
+    deactivate();
+    afterDocChange();
+    toast((mode === 'replace' ? '已覆盖导入 ' : '已合并 ') + docs.length + ' 个本子');
+  }
+
+  fileInput.addEventListener('change', function () {
+    const f = fileInput.files && fileInput.files[0];
+    fileInput.value = '';
+    if (!f) return;
+    if (f.size > 4 * 1024 * 1024) return toast('备份文件太大（>4MB）');
+    const reader = new FileReader();
+    reader.onload = function () {
+      const docs = readBackup(String(reader.result));
+      if (!docs) return toast('不是 Sumline 的备份文件');
+      if (!docs.length) return toast('备份里没有可导入的本子');
+      pendingImport = docs;
+      openSheet('<h3>导入 ' + docs.length + ' 个本子</h3>' +
+        '<button class="item" data-import="merge"><span class="k">合并导入</span><span class="meta">同 ID 覆盖</span></button>' +
+        '<button class="item" data-import="replace"><span class="k">覆盖导入</span><span class="meta">清空现有的</span></button>' +
+        '<button class="item" data-import="cancel"><span class="k">取消</span></button>');
+    };
+    reader.onerror = function () { toast('读取文件失败'); };
+    reader.readAsText(f, 'utf-8');
+  });
+
+  sheetEl.addEventListener('click', function (e) {
+    const b = e.target.closest('[data-import]');
+    if (!b || !pendingImport) return;
+    const mode = b.dataset.import;
+    const docs = pendingImport;
+    pendingImport = null;
+    if (mode === 'cancel') return closeSheet();
+    closeSheet();
+    importDocs(docs, mode);
+  });
+
+  /* 逐行整理：原文（$n 换成目标行的值）、注释、结果 */
+  function resultRows(){
+    const d = doc();
+    if (!d) return null;
+    const calc = computeDoc(d.lines);
+    const rows = [];
+    for (let i = 0; i < d.lines.length; i++){
+      const raw = d.lines[i] || '';
+      if (!raw.trim()){ rows.push(null); continue; }
+      const hash = raw.indexOf('#');
+      const body = hash >= 0 ? raw.slice(0, hash) : raw;
+      const note = hash >= 0 ? raw.slice(hash) : '';
+      const filled = body.replace(/\$(\d+)/g, function (m, n) {
+        const row = calc.rows[+n - 1];
+        if (!row || typeof row.value !== 'number') return m;
+        return fmtValue(row.value);
+      });
+      const row = calc.rows[i];
+      rows.push({
+        text: (filled + note).replace(/\s+$/, ''),
+        value: typeof row.value === 'number' ? fmtValue(row.value) : ''
+      });
+    }
+    while (rows.length && rows[rows.length - 1] === null) rows.pop();
+    return {
+      title: d.title,
+      rows: rows,
+      total: fmtValue(calc.total),
+      totalRaw: calc.total,
+      showTotal: !!d.showTotal
+    };
+  }
+
+  /* 纯文本：直接进剪贴板 */
+  function exportText(){
+    const R = resultRows();
+    if (!R) return;
+    const lines = R.rows.map(function (r) {
+      return r ? (r.text + (r.value ? '  =  ' + r.value : '')) : '';
+    });
+    if (R.showTotal) lines.push('', '总数  ' + R.total);
+    const text = lines.join('\n').replace(/^\n+/, '');
+    if (!text.trim()) return toast('没有可导出的内容');
+    copyText(text);
+    toast('已复制到剪贴板');
+  }
+
+  /* CSV：分享或下载 */
+  function exportResultCsv(mode){
+    const R = resultRows();
+    if (!R) return;
+    const rows = [['行', '内容', '结果']];
+    for (let i = 0; i < R.rows.length; i++){
+      const r = R.rows[i];
+      rows.push([i + 1, r ? r.text : '', r ? r.value : '']);
+    }
+    if (R.showTotal) rows.push(['', '总数', R.total]);
+    const csv = rows.map(function (r) {
+      return r.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(',');
+    }).join('\r\n');
+    const name = 'sumline-' + safeName(R.title) + '-' + stamp() + '.csv';
+    deliver(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }), name, 'text/csv', mode);
+  }
+
+  function fitText(g, s, maxW){
+    if (g.measureText(s).width <= maxW) return s;
+    let lo = 0, hi = s.length;
+    while (lo < hi){
+      const mid = (lo + hi + 1) >> 1;
+      if (g.measureText(s.slice(0, mid) + '…').width <= maxW) lo = mid;
+      else hi = mid - 1;
+    }
+    return s.slice(0, lo) + '…';
+  }
+
+  function dataURLToBlob(u){
+    const i = u.indexOf(',');
+    const head = u.slice(0, i), body = u.slice(i + 1);
+    const mime = /:(.*?);/.exec(head)[1];
+    const bin = atob(body);
+    const arr = new Uint8Array(bin.length);
+    for (let k = 0; k < bin.length; k++) arr[k] = bin.charCodeAt(k);
+    return new Blob([arr], { type: mime });
+  }
+
+  /* PNG / WebP：画成一张卡片图 */
+  function exportResultImage(kind, mode){
+    const R = resultRows();
+    if (!R) return;
+    if (!R.rows.length) return toast('没有可导出的内容');
+
+    const W = 760, PAD = 44, LH = 46, TOP = 152, BOT = 48;
+    const H = TOP + R.rows.length * LH + (R.showTotal ? 96 : 0) + BOT;
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const g = cv.getContext('2d');
+    const mono = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace';
+
+    g.fillStyle = '#12161a';
+    g.fillRect(0, 0, W, H);
+    g.strokeStyle = '#242b33';
+    g.lineWidth = 2;
+    g.strokeRect(1, 1, W - 2, H - 2);
+    g.textBaseline = 'middle';
+    g.textAlign = 'left';
+
+    g.fillStyle = '#e6ecf4';
+    g.font = '600 32px ' + mono;
+    g.fillText(fitText(g, R.title, W - PAD * 2), PAD, 56);
+
+    const st = stamp();
+    g.fillStyle = '#5b6673';
+    g.font = '20px ' + mono;
+    g.fillText(st.slice(0, 4) + '-' + st.slice(4, 6) + '-' + st.slice(6, 8) +
+               '  ' + st.slice(9, 11) + ':' + st.slice(11, 13), PAD, 90);
+
+    let y = TOP;
+    for (let i = 0; i < R.rows.length; i++){
+      const r = R.rows[i];
+      if (!r){ y += LH; continue; }
+      g.fillStyle = '#cfd8e3';
+      g.font = '24px ' + mono;
+      const valW = r.value ? 200 : 0;
+      g.fillText(fitText(g, r.text, W - PAD * 2 - valW), PAD, y);
+      if (r.value){
+        g.fillStyle = r.value.charAt(0) === '-' ? '#ff5b6e' : '#a5e34d';
+        g.textAlign = 'right';
+        g.fillText(fitText(g, r.value, 200), W - PAD, y);
+        g.textAlign = 'left';
+      }
+      y += LH;
+    }
+
+    if (R.showTotal){
+      g.strokeStyle = '#242b33';
+      g.beginPath();
+      g.moveTo(PAD, y + 6);
+      g.lineTo(W - PAD, y + 6);
+      g.stroke();
+      g.fillStyle = '#9aa8b6';
+      g.font = '22px ' + mono;
+      g.fillText('总数', PAD, y + 50);
+      g.fillStyle = R.totalRaw < 0 ? '#ff5b6e' : '#a5e34d';
+      g.font = '600 34px ' + mono;
+      g.textAlign = 'right';
+      g.fillText(R.total, W - PAD, y + 50);
+      g.textAlign = 'left';
+    }
+
+    /* toDataURL 是同步的，能保住用户手势，navigator.share 才不会被打回 */
+    const want = kind === 'webp' ? 'image/webp' : 'image/png';
+    let url = cv.toDataURL(want, 0.92);
+    let ext = kind, mime = want;
+    if (url.indexOf('data:' + want) !== 0){
+      url = cv.toDataURL('image/png');
+      ext = 'png'; mime = 'image/png';
+      if (kind === 'webp') toast('这台设备不支持 WebP，改用 PNG');
+    }
+    deliver(dataURLToBlob(url), 'sumline-' + safeName(R.title) + '-' + stamp() + '.' + ext, mime, mode);
+  }
+
+  /* mode: 'share' 走系统分享，'save' 直接存文件 */
+  function deliver(blob, name, mime, mode){
+    if (mode === 'save') return saveFile(blob, name);
+    if (navigator.share && navigator.canShare){
+      try {
+        const file = new File([blob], name, { type: mime });
+        if (navigator.canShare({ files: [file] })){
+          navigator.share({ files: [file], title: doc() ? doc().title : 'Sumline' }).catch(function () {});
+          return;
+        }
+      } catch (e) { /* 下面的下载兜底 */ }
+    }
+    saveFile(blob, name);
+    toast('这里不支持分享，已改为下载');
+  }
+
+  function saveFile(blob, name){
+    try {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+      toast('已保存 ' + name);
+    } catch (e) { toast('保存失败'); }
+  }
+
+  function download(name, content, type){
+    try {
+      const blob = new Blob([content], { type: type + ';charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    } catch (e) { toast('导出失败'); }
+  }
+
+  /* ---------- 提示 ---------- */
+  let toastTimer = null;
+  function toast(msg){
+    toastEl.textContent = msg;
+    toastEl.style.opacity = '1';
+    toastEl.style.transform = 'translateX(-50%) translateY(0)';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      toastEl.style.opacity = '0';
+      toastEl.style.transform = 'translateX(-50%) translateY(6px)';
+    }, 1400);
+  }
+
+  /* ---------- 安装到主屏幕 / 离线 ---------- */
+  let deferredPrompt = null;
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    deferredPrompt = e;
+  });
+
+  function doInstall(){
+    if (deferredPrompt){
+      deferredPrompt.prompt();
+      deferredPrompt.userChoice.then(function () { deferredPrompt = null; }).catch(function () {});
+      return;
+    }
+    const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+                (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true){
+      return toast('已经是安装版了');
+    }
+    if (ios) return toast('点 Safari 底部「分享」→「添加到主屏幕」');
+    toast('浏览器菜单里选「安装应用」或「添加到主屏幕」');
+  }
+
+  if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)){
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('./sw.js').catch(function () {});
+    });
+  }
+
+  /* ---------- 启动 ---------- */
+  loadStore();
+  refreshTitle();
+  renderList();
+  pushUndo();
+  persist();          /* 首次访问把示例落盘，同时暴露存储不可用的情况 */
+
+  window.addEventListener('beforeunload', function () {
+    if (ed && active >= 0) lines()[active] = ed.value;
+    persist();
+  });
+})();
+</script>
+</body>
+</html>
