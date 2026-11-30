@@ -1161,9 +1161,10 @@ function parseLine(raw){
 
   const hasDigit = /\d/.test(body);
   const hasOp = /[$+\-*/^%()√πΠ]/.test(body);
+  const ident = /^[A-Za-z_\u4e00-\u9fa5][A-Za-z0-9_\u4e00-\u9fa5]*$/.test(body) ? body : '';
   if (!hasDigit && !hasOp && !/\$/.test(body)){
-    /* 纯文字备注；但如果左边名字是已存在的量词，例如「总计」就还是算式 */
-    return { kind:'note', note: note, label: label, mid: mid };
+    /* 纯文字备注；computeDoc 里若 body 是已定义的变量名，会再提成算式 */
+    return { kind:'note', note: note, label: label, mid: mid, ident: ident };
   }
 
   return { kind:'expr', expr: body, note: note, label: label, mid: mid };
@@ -1175,12 +1176,23 @@ function computeDoc(lines){
   const parsed = new Array(n);
   for (let i = 0; i < n; i++) parsed[i] = parseLine(lines[i]);
 
-  const labelMap = Object.create(null);
+  /* 同名可以重定义：记下每一处，引用时取最后一处（跳过自己那行，便于 x: x+1 累加） */
+  const defs = Object.create(null);
+  const NAME_RE = /^[A-Za-z_\u4e00-\u9fa5][A-Za-z0-9_\u4e00-\u9fa5]*$/;
   for (let i = 0; i < n; i++){
     const L = parsed[i].label;
-    if (L && /^[A-Za-z_\u4e00-\u9fa5][A-Za-z0-9_\u4e00-\u9fa5]*$/.test(L) && !(L in labelMap)){
-      labelMap[L] = i;
+    if (L && NAME_RE.test(L)){
+      if (!defs[L]) defs[L] = [];
+      defs[L].push(i);
     }
+  }
+
+  /* 单独写一个变量名也算算式，好让它显示值；只对已定义的名称生效，普通文字仍是备注 */
+  for (let i = 0; i < n; i++){
+    const P = parsed[i];
+    if (P.kind !== 'note' || !P.ident) continue;
+    if (!(P.ident in defs) && P.ident !== 'prev') continue;
+    parsed[i] = { kind:'expr', expr: P.ident, note: P.note, label: P.label, mid: P.mid };
   }
 
   const memo = new Array(n).fill(undefined);
@@ -1221,7 +1233,11 @@ function computeDoc(lines){
         ref: function (lineNo){ return valueOf(lineNo - 1); },
         vars: function (name){
           if (name === 'prev') return valueOf(i - 1);
-          if (name in labelMap) return valueOf(labelMap[name]);
+          const list = defs[name];
+          if (!list) return undefined;
+          /* 先取本行之前最近的一处（顺序执行、可反复覆盖）；本行之前没有才向后找（前向引用） */
+          for (let k = list.length - 1; k >= 0; k--) if (list[k] < i) return valueOf(list[k]);
+          for (let k = list.length - 1; k >= 0; k--) if (list[k] > i) return valueOf(list[k]);
           return undefined;
         }
       };
@@ -1237,7 +1253,7 @@ function computeDoc(lines){
             const m = /^([A-Za-z_\u4e00-\u9fa5][A-Za-z0-9_\u4e00-\u9fa5]*)\s+/.exec(rest);
             if (!m) break;
             const w = m[1];
-            if (FUNCS[w] || FUNCS[w.toLowerCase()] || w === 'prev' || (w in labelMap)) break;
+            if (FUNCS[w] || FUNCS[w.toLowerCase()] || w === 'prev' || (w in defs)) break;
             cut += m[0];
             rest = rest.slice(m[0].length);
             try {
