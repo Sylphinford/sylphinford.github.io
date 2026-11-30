@@ -378,6 +378,27 @@ button{ font:inherit; color:inherit; background:none; border:0; padding:0; curso
   display:flex; align-items:center; justify-content:center;
 }
 .keys button:active{ background:#2b3541; transform:scale(.97); }
+
+/* ---------- 按键即时反馈：按下压实，松开回弹 ---------- */
+.pad button{
+  transition:background .12s ease, transform .1s ease, filter .1s ease;
+  -webkit-tap-highlight-color:transparent;
+}
+.pad button.is-down{
+  transform:scale(.93);
+  filter:brightness(1.45);
+  transition-duration:.04s;
+}
+.pad button.is-down.op{ background:#2b3f4d; }
+.pad.util button.is-down{ background:#232b34; color:var(--t1); }
+.pad button.is-up{
+  animation:keyRelease .22s cubic-bezier(.22,.68,.32,1);
+}
+@keyframes keyRelease{
+  0%{ transform:scale(.93); filter:brightness(1.45); }
+  62%{ transform:scale(1.012); filter:brightness(1.06); }
+  100%{ transform:scale(1); filter:brightness(1); }
+}
 .keys button.op{ background:var(--key-op); color:var(--acc); font-size:20px; }
 /* 函数键单独一色，和符号、数字区分开 */
 .keys button[data-fn]{ color:var(--fn); }
@@ -1811,6 +1832,38 @@ function computeDoc(lines){
     if (b.dataset.del) return del();
     if (b.dataset.enter) return newLine();
   });
+
+  /* 按键反馈只管视觉，不拦截事件，输入逻辑仍走上面的 click */
+  let downKeyEl = null;
+
+  function pressKey(el){
+    el.classList.remove('is-up');
+    el.classList.add('is-down');
+  }
+
+  function releaseKey(el){
+    el.classList.remove('is-down');
+    el.classList.remove('is-up');
+    void el.offsetWidth;              /* 强制回流，让动画能重新播放 */
+    el.classList.add('is-up');
+    setTimeout(function () { el.classList.remove('is-up'); }, 240);
+  }
+
+  padEl.addEventListener('pointerdown', function (e) {
+    const b = e.target.closest('button');
+    if (!b) return;
+    downKeyEl = b;
+    pressKey(b);
+  });
+
+  function endKeyPress(){
+    if (!downKeyEl) return;
+    const el = downKeyEl;
+    downKeyEl = null;
+    releaseKey(el);
+  }
+  document.addEventListener('pointerup', endKeyPress);
+  document.addEventListener('pointercancel', endKeyPress);
 
   tabsEl.addEventListener('click', function (e) {
     const b = e.target.closest('button');
