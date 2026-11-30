@@ -2081,10 +2081,14 @@ function computeDoc(lines){
     if (active < 0) return toast('先点一行，再删');
     const ls = lines();
     const delNo = active + 1;
-    ls.splice(active, 1);
+    const at = active;
+    ls.splice(at, 1);
     shiftForDelete(delNo);
     if (!ls.length) ls.push('');
     renderList();
+    /* 光标落到顶上来的那一行，删完能接着打 */
+    const next = Math.min(at, ls.length - 1);
+    if (next >= 0) activate(next, ls[next].length);
     saveSoon(); pushUndo();
     toast('已删除第 ' + delNo + ' 行');
   }
