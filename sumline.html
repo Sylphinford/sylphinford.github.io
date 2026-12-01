@@ -751,11 +751,11 @@ button{ font:inherit; color:inherit; background:none; border:0; padding:0; curso
   <div class="pad" id="pad" data-mode="num">
     <div class="pane pane-num">
       <div class="pad util">
+        <button data-mid="1" class="sm" title="标记为中间式（不进总数）">@</button>
         <button data-ins="$">$</button>
+        <button data-ins="%" class="sm">%</button>
         <button data-ins="#" class="hlbtn">#</button>
         <button data-ins="Subtotal" class="sm">ST</button>
-        <button data-ins="%" class="sm">%</button>
-        <button data-mid="1" class="sm" title="标记为中间式（不进总数）">@</button>
       </div>
       <div class="keys">
         <button data-ins="7">7</button><button data-ins="8">8</button><button data-ins="9">9</button>
@@ -774,11 +774,11 @@ button{ font:inherit; color:inherit; background:none; border:0; padding:0; curso
 
     <div class="pane pane-sym">
       <div class="pad util">
+        <button data-mid="1" class="sm" title="标记为中间式（不进总数）">@</button>
         <button data-ins="$">$</button>
+        <button data-ins="%" class="sm">%</button>
         <button data-ins="#" class="hlbtn">#</button>
         <button data-ins="Subtotal" class="sm">ST</button>
-        <button data-ins="%" class="sm">%</button>
-        <button data-mid="1" class="sm" title="标记为中间式（不进总数）">@</button>
       </div>
       <div class="keys">
         <button data-ins="^" class="op">^</button><button data-ins="π" class="op">π</button>
@@ -801,11 +801,11 @@ button{ font:inherit; color:inherit; background:none; border:0; padding:0; curso
 
     <div class="pane pane-func">
       <div class="pad util">
+        <button data-mid="1" class="sm" title="标记为中间式（不进总数）">@</button>
         <button data-ins="$">$</button>
+        <button data-ins="%" class="sm">%</button>
         <button data-ins="#" class="hlbtn">#</button>
         <button data-ins="Subtotal" class="sm">ST</button>
-        <button data-ins="%" class="sm">%</button>
-        <button data-mid="1" class="sm" title="标记为中间式（不进总数）">@</button>
       </div>
       <div class="keys">
         <button data-fn="round" class="op wide">round(</button><button data-fn="rdown" class="op wide">rdown(</button>
@@ -1903,7 +1903,12 @@ function computeDoc(lines){
   function insert(text){
     const ta = ensureActive();
     if (!ta) return;
-    const s = ta.selectionStart, e2 = ta.selectionEnd;
+    let s = ta.selectionStart, e2 = ta.selectionEnd;
+    /* # 作为备注触发时前面补个空格：429#备注 → 429 #备注 */
+    if (text === '#' && s > 0 && !/\s/.test(ta.value.charAt(s - 1)) &&
+        ta.value.lastIndexOf('#', s - 1) < 0){
+      text = ' #';
+    }
     ta.setRangeText(text, s, e2, 'end');
     ta.dispatchEvent(new Event('input'));
     if (document.activeElement !== ta) ta.focus();
@@ -1945,17 +1950,23 @@ function computeDoc(lines){
     if (!ta) return;
     const v = ta.value;
     const s = ta.selectionStart, e2 = ta.selectionEnd;
-    const m = /^(\s*)@/.exec(v);
+    const m = /^(\s*)@\s*/.exec(v);          /* 连同 @ 后面的空格一起认 */
     let nv, ns, ne;
     if (m){
-      const at = m[1].length;
-      nv = v.slice(0, at) + v.slice(at + 1);
-      ns = s > at ? s - 1 : s;
-      ne = e2 > at ? e2 - 1 : e2;
+      const at = m[1].length;                /* @ 的位置 */
+      const end = m[0].length;               /* @ 和它后面的空格结束处 */
+      nv = v.slice(0, at) + v.slice(end);
+      const shift = function (p) {
+        if (p <= at) return p;
+        if (p >= end) return p - (end - at);
+        return at;
+      };
+      ns = shift(s);
+      ne = shift(e2);
     } else {
-      nv = '@' + v;
-      ns = s + 1;
-      ne = e2 + 1;
+      nv = '@ ' + v;                         /* 启用时 @ 后面补一个空格 */
+      ns = s + 2;
+      ne = e2 + 2;
     }
     ta.value = nv;
     try { ta.setSelectionRange(ns, ne); } catch (e) {}
