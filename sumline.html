@@ -33,6 +33,10 @@
   --acc:#38bdf8;     /* 光标、当前行、激活标签、运算键 */
 
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* 计算区字号（只给 .hl / .ed / .res / .no 用，其他区域不受影响） */
+  --row-fs:15px;
+  --row-lh:calc(var(--row-fs) * 1.7333);
 }
 
 *{ box-sizing:border-box; }
@@ -137,7 +141,7 @@ button{ font:inherit; color:inherit; background:none; border:0; padding:0; curso
 .no{
   font-family:var(--mono);
   font-size:11.5px;
-  line-height:26px;
+  line-height:var(--row-lh);
   color:var(--t3);
   text-align:right;
   user-select:none;
@@ -145,13 +149,13 @@ button{ font:inherit; color:inherit; background:none; border:0; padding:0; curso
 .body{ min-width:0; position:relative; }
 .hl{
   font-family:var(--mono);
-  font-size:15px;
-  line-height:26px;
+  font-size:var(--row-fs);
+  line-height:var(--row-lh);
   color:var(--t1);
   white-space:pre-wrap;
   overflow-wrap:anywhere;
   word-break:break-word;
-  min-height:26px;
+  min-height:var(--row-lh);
 }
 .hl i{ font-style:normal; }
 .hl .r{ color:var(--ref); }
@@ -185,8 +189,8 @@ button{ font:inherit; color:inherit; background:none; border:0; padding:0; curso
   background:transparent;
   color:transparent;
   font-family:var(--mono);
-  font-size:15px;
-  line-height:26px;
+  font-size:var(--row-fs);
+  line-height:var(--row-lh);
   white-space:pre-wrap;
   overflow-wrap:anywhere;
   word-break:break-word;
@@ -195,8 +199,8 @@ button{ font:inherit; color:inherit; background:none; border:0; padding:0; curso
 .ed::selection{ background:rgba(56,189,248,.30); }
 .res{
   font-family:var(--mono);
-  font-size:15px;
-  line-height:26px;
+  font-size:var(--row-fs);
+  line-height:var(--row-lh);
   text-align:right;
   font-variant-numeric:tabular-nums;
   color:var(--pos);
@@ -633,6 +637,33 @@ button{ font:inherit; color:inherit; background:none; border:0; padding:0; curso
 }
 .cact:active{ background:#323d47; color:var(--t1); }
 
+/* 调整字号：背景压得很浅，好让下面的计算区边调边看 */
+#fontDlg{
+  background:rgba(0,0,0,.22);
+  align-items:flex-start;
+  padding-top:76px;
+}
+.fstep{ display:flex; align-items:center; gap:8px; margin:0 0 14px; }
+.fstep button{
+  flex:1;
+  height:42px;
+  border-radius:9px;
+  border:1px solid #2a333d;
+  background:var(--bg);
+  font-size:14px;
+  font-weight:600;
+  color:var(--t2);
+}
+.fstep button:active{ background:#20272f; color:var(--t1); }
+.fval{
+  flex:0 0 92px;
+  text-align:center;
+  font-family:var(--mono);
+  color:var(--t1);
+}
+.fval b{ font-size:19px; font-weight:600; }
+.fval span{ font-size:11px; color:var(--t3); margin-left:2px; }
+
 .toast{
   position:fixed; left:50%; bottom:calc(96px + env(safe-area-inset-bottom));
   transform:translateX(-50%);
@@ -840,6 +871,24 @@ button{ font:inherit; color:inherit; background:none; border:0; padding:0; curso
       </div>
     </div>
     <div class="mact"><button id="chooseCancel">取消</button></div>
+  </div>
+</div>
+
+<div class="modal" id="fontDlg" hidden>
+  <div class="mbox">
+    <h4>调整字号</h4>
+    <p>只影响计算区域</p>
+    <div class="fstep">
+      <button id="fontMinus">减小</button>
+      <div class="fval"><b id="fontVal">15</b><span>px</span></div>
+      <button id="fontPlus">增大</button>
+    </div>
+    <div class="mact">
+      <button id="fontDef">默认</button>
+      <span style="flex:1"></span>
+      <button id="fontCancel">取消</button>
+      <button class="primary" id="fontOk">确定</button>
+    </div>
   </div>
 </div>
 
@@ -1371,8 +1420,19 @@ function computeDoc(lines){
   const S = {
     docs: [],
     activeId: null,
-    calc: null
+    calc: null,
+    fontSize: 15
   };
+
+  const FS_MIN = 12, FS_MAX = 26, FS_STEP = 1, FS_DEFAULT = 15;
+
+  /* 只改计算区字号变量：.hl / .ed / .res / .no 跟着变，其他区域不受影响 */
+  function applyFontSize(px){
+    const v = Math.max(FS_MIN, Math.min(FS_MAX, Math.round(px)));
+    S.fontSize = v;
+    document.documentElement.style.setProperty('--row-fs', v + 'px');
+    return v;
+  }
 
   let mode = 'num';
   let active = -1;
@@ -1412,6 +1472,7 @@ function computeDoc(lines){
             };
           });
           S.activeId = data.activeId;
+          if (typeof data.fontSize === 'number') S.fontSize = data.fontSize;
         }
       } catch (e) { /* 坏数据就重建 */ }
     }
@@ -1425,7 +1486,7 @@ function computeDoc(lines){
   function persist(){
     try {
       localStorage.setItem(STORE, JSON.stringify({
-        docs: S.docs, activeId: S.activeId
+        docs: S.docs, activeId: S.activeId, fontSize: S.fontSize
       }));
       setSaveState('saved');
       return true;
@@ -2206,6 +2267,50 @@ function computeDoc(lines){
     if (fmt === 'webp') return exportResultImage('webp', act);
   });
   document.getElementById('chooseCancel').addEventListener('click', closeChoose);
+
+  /* ---------- 调整字号：边调边预览，取消回滚 ---------- */
+  const fontDlgEl = document.getElementById('fontDlg');
+  const fontValEl = document.getElementById('fontVal');
+  let fontBackup = FS_DEFAULT;
+
+  function showFontVal(){
+    fontValEl.textContent = S.fontSize;
+  }
+
+  function openFontDlg(){
+    fontBackup = S.fontSize;
+    showFontVal();
+    fontDlgEl.hidden = false;
+  }
+
+  function closeFontDlg(restore){
+    if (restore) applyFontSize(fontBackup);
+    fontDlgEl.hidden = true;
+  }
+
+  document.getElementById('fontPlus').addEventListener('click', function () {
+    applyFontSize(S.fontSize + FS_STEP);
+    showFontVal();
+  });
+  document.getElementById('fontMinus').addEventListener('click', function () {
+    applyFontSize(S.fontSize - FS_STEP);
+    showFontVal();
+  });
+  document.getElementById('fontDef').addEventListener('click', function () {
+    applyFontSize(FS_DEFAULT);
+    showFontVal();
+  });
+  document.getElementById('fontCancel').addEventListener('click', function () {
+    closeFontDlg(true);
+  });
+  document.getElementById('fontOk').addEventListener('click', function () {
+    persist();
+    closeFontDlg(false);
+    toast('字号 ' + S.fontSize + 'px');
+  });
+  fontDlgEl.addEventListener('click', function (e) {
+    if (e.target === fontDlgEl) closeFontDlg(true);   /* 点空白处当取消，不留下预览 */
+  });
   modalEl.addEventListener('click', function (e) { if (e.target === modalEl) settleModal(null); });
   modalInputEl.addEventListener('keydown', function (e) {
     if (e.key === 'Enter'){ e.preventDefault(); settleModal(modalInputEl.value); }
@@ -2458,6 +2563,7 @@ function computeDoc(lines){
     openPop(
       '<button class="item" data-more="copy"><span class="k">复制全文</span></button>' +
       '<button class="item" data-more="select"><span class="k">选择多行复制</span></button>' +
+      '<button class="item" data-more="font"><span class="k">调整字号</span><span class="meta">' + S.fontSize + 'px</span></button>' +
       '<button class="item" data-more="share"><span class="k">导出结果</span></button>' +
       (installed ? '' : '<div class="sep"></div><button class="item" data-more="install"><span class="k">添加到主屏幕</span></button>') +
       '<div class="sep"></div>' +
@@ -2486,6 +2592,7 @@ function computeDoc(lines){
       return toast('全文已复制');
     }
     if (act === 'select') return enterSelect(active >= 0 ? active : 0);
+    if (act === 'font') return openFontDlg();
     if (act === 'share') return openChoose();
     if (act === 'csv') return exportCsv(d);
     if (act === 'install') return doInstall();
@@ -2880,6 +2987,7 @@ function computeDoc(lines){
 
   /* ---------- 启动 ---------- */
   loadStore();
+  applyFontSize(S.fontSize);
   refreshTitle();
   renderList();
   pushUndo();
