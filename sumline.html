@@ -146,6 +146,15 @@ button{ font:inherit; color:inherit; background:none; border:0; padding:0; curso
   text-align:right;
   user-select:none;
 }
+/* 中间式：行号前挂一个小 @，一眼看出这行不进总数 */
+.row.mid .no{ color:#414b57; }
+.row.mid .no::before{
+  content:"@";
+  margin-right:2px;
+  color:var(--acc);
+  opacity:.6;
+  font-size:10px;
+}
 .body{ min-width:0; position:relative; }
 .hl{
   font-family:var(--mono);
@@ -216,6 +225,17 @@ button{ font:inherit; color:inherit; background:none; border:0; padding:0; curso
   font-size:11.5px;
   opacity:.85;
 }
+/* 中间式：整行压暗、结果变灰、行号前挂一个 @ */
+.row.mid{ opacity:.55; }
+.row.mid.active{ opacity:.85; }
+.row.mid .no{ color:#414b57; }
+.row.mid .no::before{
+  content:"@";
+  margin-right:2px;
+  color:var(--acc);
+  font-size:10px;
+}
+.row.mid .res{ color:var(--t2); }
 .res.zero{ color:var(--t3); }
 
 /* ---------- 状态条 ---------- */
@@ -735,7 +755,7 @@ button{ font:inherit; color:inherit; background:none; border:0; padding:0; curso
         <button data-ins="#" class="hlbtn">#</button>
         <button data-ins="Subtotal" class="sm">ST</button>
         <button data-ins="%" class="sm">%</button>
-        <button data-ins="@" class="sm">@</button>
+        <button data-mid="1" class="sm" title="标记为中间式（不进总数）">@</button>
       </div>
       <div class="keys">
         <button data-ins="7">7</button><button data-ins="8">8</button><button data-ins="9">9</button>
@@ -758,7 +778,7 @@ button{ font:inherit; color:inherit; background:none; border:0; padding:0; curso
         <button data-ins="#" class="hlbtn">#</button>
         <button data-ins="Subtotal" class="sm">ST</button>
         <button data-ins="%" class="sm">%</button>
-        <button data-ins="@" class="sm">@</button>
+        <button data-mid="1" class="sm" title="标记为中间式（不进总数）">@</button>
       </div>
       <div class="keys">
         <button data-ins="^" class="op">^</button><button data-ins="π" class="op">π</button>
@@ -775,7 +795,7 @@ button{ font:inherit; color:inherit; background:none; border:0; padding:0; curso
 
         <button data-ins="万" class="op wide">万</button><button data-ins="千" class="op wide">千</button>
         <button data-ins="亿" class="op wide">亿</button>
-        <button data-ins="#" class="op wide">#</button><button data-ins="@" class="op wide">@</button>
+        <button data-ins="#" class="op wide">#</button><button data-mid="1" class="op wide" title="标记为中间式（不进总数）">@</button>
       </div>
     </div>
 
@@ -785,7 +805,7 @@ button{ font:inherit; color:inherit; background:none; border:0; padding:0; curso
         <button data-ins="#" class="hlbtn">#</button>
         <button data-ins="Subtotal" class="sm">ST</button>
         <button data-ins="%" class="sm">%</button>
-        <button data-ins="@" class="sm">@</button>
+        <button data-mid="1" class="sm" title="标记为中间式（不进总数）">@</button>
       </div>
       <div class="keys">
         <button data-fn="round" class="op wide">round(</button><button data-fn="rdown" class="op wide">rdown(</button>
@@ -1287,6 +1307,7 @@ function computeDoc(lines){
       const start = blockStart(i);
       for (let j = start; j < i; j++){
         if (parsed[j].kind !== 'expr') continue;
+        if (parsed[j].mid) continue;          /* 中间式不进小计，和总数口径一致 */
         const x = valueOf(j);
         if (typeof x === 'number') v += x;
       }
@@ -1629,6 +1650,7 @@ function computeDoc(lines){
         }
         hl.classList.toggle('subl', calc.rows[i].kind === 'subtotal');
         hl.classList.toggle('plain', !!calc.rows[i].plain);
+        row.classList.toggle('mid', !!calc.rows[i].mid);
       }
       const res = row.querySelector('.res');
       const r = calc.rows[i];
@@ -1917,7 +1939,32 @@ function computeDoc(lines){
     }
   }
 
+  /* @ 键：把整行切成／切出「中间式」，光标跟着挪，不用管光标在哪 */
+  function toggleMid(){
+    const ta = ensureActive();
+    if (!ta) return;
+    const v = ta.value;
+    const s = ta.selectionStart, e2 = ta.selectionEnd;
+    const m = /^(\s*)@/.exec(v);
+    let nv, ns, ne;
+    if (m){
+      const at = m[1].length;
+      nv = v.slice(0, at) + v.slice(at + 1);
+      ns = s > at ? s - 1 : s;
+      ne = e2 > at ? e2 - 1 : e2;
+    } else {
+      nv = '@' + v;
+      ns = s + 1;
+      ne = e2 + 1;
+    }
+    ta.value = nv;
+    try { ta.setSelectionRange(ns, ne); } catch (e) {}
+    ta.dispatchEvent(new Event('input'));
+    if (document.activeElement !== ta) ta.focus();
+  }
+
   function handleKey(b){
+    if (b.dataset.mid) return toggleMid();
     if (b.dataset.fn) return insertCall(b.dataset.fn);
     if (b.dataset.ins != null) return insert(b.dataset.ins);
     if (b.dataset.del) return del();
