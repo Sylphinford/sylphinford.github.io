@@ -1,7 +1,7 @@
 /* Sumline 计算本 —— 离线壳
    只接管本页自己的资源，不碰站点里其他工具页（避免把 common.css 之类缓存旧）。
    改完 sumline.html 记得把 VERSION 加一，否则离线时还会读到旧壳。 */
-const VERSION = 'v37';
+const VERSION = 'v38';
 const CACHE = 'sumline-' + VERSION;
 
 const APP = './sumline.html';
