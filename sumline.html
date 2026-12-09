@@ -1450,7 +1450,7 @@ function computeDoc(lines){
     calc: null,
     fontSize: 15,       /* 计算区字号 */
     keyFs: 21,          /* 键盘数字键字号，其余键按比例跟 */
-    resW: 36            /* 结果列占行宽的百分比 */
+    textW: 64           /* 文本区占行宽的百分比（结果列拿剩下的） */
   };
 
   let mode = 'num';
@@ -1493,7 +1493,8 @@ function computeDoc(lines){
           S.activeId = data.activeId;
           if (typeof data.fontSize === 'number') S.fontSize = data.fontSize;
           if (typeof data.keyFs === 'number') S.keyFs = data.keyFs;
-          if (typeof data.resW === 'number') S.resW = data.resW;
+          if (typeof data.textW === 'number') S.textW = data.textW;
+          else if (typeof data.resW === 'number') S.textW = 100 - data.resW;
         }
       } catch (e) { /* 坏数据就重建 */ }
     }
@@ -1507,7 +1508,7 @@ function computeDoc(lines){
   function persist(){
     try {
       localStorage.setItem(STORE, JSON.stringify({
-        docs: S.docs, activeId: S.activeId, fontSize: S.fontSize, keyFs: S.keyFs, resW: S.resW
+        docs: S.docs, activeId: S.activeId, fontSize: S.fontSize, keyFs: S.keyFs, textW: S.textW
       }));
       setSaveState('saved');
       return true;
@@ -2353,12 +2354,14 @@ function computeDoc(lines){
       }
     },
     res: {
-      min: 26, max: 54, def: 36, step: 2, unit: '%',
-      title: '调整结果列', hint: '只影响左右分栏比例',
-      get: function () { return S.resW; },
+      /* 这里对外报的是「文本区占比」，所以数值越大＝文本越宽＝分割线越靠右；
+         减小按钮让文本区变窄，分割线随之左移，和按钮的方向一致 */
+      min: 46, max: 80, def: 64, step: 2, unit: '%',
+      title: '调整分栏', hint: '数字是文本区占比',
+      get: function () { return S.textW; },
       set: function (v) {
-        S.resW = v;
-        document.documentElement.style.setProperty('--res-w', v + '%');
+        S.textW = v;
+        document.documentElement.style.setProperty('--res-w', (100 - v) + '%');
       }
     }
   };
@@ -2670,7 +2673,7 @@ function computeDoc(lines){
       '<div class="sep"></div>' +
       '<button class="item" data-more="font"><span class="k">调整字号</span><span class="meta">' + S.fontSize + 'px</span></button>' +
       '<button class="item" data-more="keyfont"><span class="k">调整键盘字号</span><span class="meta">' + S.keyFs + 'px</span></button>' +
-      '<button class="item" data-more="resw"><span class="k">调整结果列</span><span class="meta">' + S.resW + '%</span></button>' +
+      '<button class="item" data-more="resw"><span class="k">文本区宽度</span><span class="meta">' + S.textW + '%</span></button>' +
       (installed ? '' : '<div class="sep"></div><button class="item" data-more="install"><span class="k">添加到主屏幕</span></button>') +
       '<div class="sep"></div>' +
       '<button class="item" data-more="backup"><span class="k">导出备份</span><span class="meta">.json</span></button>' +
@@ -3097,7 +3100,7 @@ function computeDoc(lines){
   loadStore();
   FONT_SCOPES.row.set(S.fontSize);
   FONT_SCOPES.key.set(S.keyFs);
-  FONT_SCOPES.res.set(S.resW);
+  FONT_SCOPES.res.set(S.textW);
   refreshTitle();
   renderList();
   pushUndo();
