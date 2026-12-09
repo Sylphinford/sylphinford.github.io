@@ -40,6 +40,9 @@
 
   /* 键盘字号系数：1 = 数字键 21px，其他键按比例跟 */
   --pad-k:1;
+
+  /* 结果列占行宽的比例 */
+  --res-w:36%;
 }
 
 *{ box-sizing:border-box; }
@@ -125,7 +128,7 @@ button{ font:inherit; color:inherit; background:none; border:0; padding:0; curso
 }
 .row{
   display:grid;
-  grid-template-columns:30px minmax(0,1fr) minmax(64px, 36%);
+  grid-template-columns:30px minmax(0,1fr) minmax(64px, var(--res-w));
   column-gap:8px;
   align-items:start;
   padding:2px 10px 2px 0;
@@ -903,7 +906,7 @@ button{ font:inherit; color:inherit; background:none; border:0; padding:0; curso
     <p id="fontHint">只影响计算区域</p>
     <div class="fstep">
       <button id="fontMinus">减小</button>
-      <div class="fval"><b id="fontVal">15</b><span>px</span></div>
+      <div class="fval"><b id="fontVal">15</b><span id="fontUnit">px</span></div>
       <button id="fontPlus">增大</button>
     </div>
     <div class="mact">
@@ -1446,7 +1449,8 @@ function computeDoc(lines){
     activeId: null,
     calc: null,
     fontSize: 15,       /* 计算区字号 */
-    keyFs: 21           /* 键盘数字键字号，其余键按比例跟 */
+    keyFs: 21,          /* 键盘数字键字号，其余键按比例跟 */
+    resW: 36            /* 结果列占行宽的百分比 */
   };
 
   let mode = 'num';
@@ -1489,6 +1493,7 @@ function computeDoc(lines){
           S.activeId = data.activeId;
           if (typeof data.fontSize === 'number') S.fontSize = data.fontSize;
           if (typeof data.keyFs === 'number') S.keyFs = data.keyFs;
+          if (typeof data.resW === 'number') S.resW = data.resW;
         }
       } catch (e) { /* 坏数据就重建 */ }
     }
@@ -1502,7 +1507,7 @@ function computeDoc(lines){
   function persist(){
     try {
       localStorage.setItem(STORE, JSON.stringify({
-        docs: S.docs, activeId: S.activeId, fontSize: S.fontSize, keyFs: S.keyFs
+        docs: S.docs, activeId: S.activeId, fontSize: S.fontSize, keyFs: S.keyFs, resW: S.resW
       }));
       setSaveState('saved');
       return true;
@@ -2324,12 +2329,14 @@ function computeDoc(lines){
   /* ---------- 字号调整：计算区和键盘共用一套弹窗，边调边预览 ---------- */
   const fontDlgEl = document.getElementById('fontDlg');
   const fontValEl = document.getElementById('fontVal');
+  const fontUnitEl = document.getElementById('fontUnit');
   const fontTitleEl = document.getElementById('fontTitle');
   const fontHintEl = document.getElementById('fontHint');
 
   const FONT_SCOPES = {
     row: {
-      min: 12, max: 26, def: 15, title: '调整字号', hint: '只影响计算区域',
+      min: 12, max: 26, def: 15, step: 1, unit: 'px',
+      title: '调整字号', hint: '只影响计算区域',
       get: function () { return S.fontSize; },
       set: function (v) {
         S.fontSize = v;
@@ -2337,11 +2344,21 @@ function computeDoc(lines){
       }
     },
     key: {
-      min: 15, max: 30, def: 21, title: '调整键盘字号', hint: '只影响键盘按键',
+      min: 15, max: 30, def: 21, step: 1, unit: 'px',
+      title: '调整键盘字号', hint: '只影响键盘按键',
       get: function () { return S.keyFs; },
       set: function (v) {
         S.keyFs = v;
         document.documentElement.style.setProperty('--pad-k', (v / 21).toFixed(5));
+      }
+    },
+    res: {
+      min: 26, max: 54, def: 36, step: 2, unit: '%',
+      title: '调整结果列', hint: '只影响左右分栏比例',
+      get: function () { return S.resW; },
+      set: function (v) {
+        S.resW = v;
+        document.documentElement.style.setProperty('--res-w', v + '%');
       }
     }
   };
@@ -2353,9 +2370,12 @@ function computeDoc(lines){
 
   function setFontSize(v){
     const c = fontCfg();
-    const x = Math.max(c.min, Math.min(c.max, Math.round(v)));
+    let x = Math.round(v);
+    if (c.step > 1) x = Math.round(x / c.step) * c.step;   /* 按步长对齐，避免 37% 这种半档 */
+    x = Math.max(c.min, Math.min(c.max, x));
     c.set(x);
     fontValEl.textContent = x;
+    fontUnitEl.textContent = c.unit;
   }
 
   function openFontDlg(scope){
@@ -2365,6 +2385,7 @@ function computeDoc(lines){
     fontTitleEl.textContent = c.title;
     fontHintEl.textContent = c.hint;
     fontValEl.textContent = fontBackup;
+    fontUnitEl.textContent = c.unit;
     fontDlgEl.hidden = false;
   }
 
@@ -2374,10 +2395,10 @@ function computeDoc(lines){
   }
 
   document.getElementById('fontPlus').addEventListener('click', function () {
-    setFontSize(fontCfg().get() + 1);
+    setFontSize(fontCfg().get() + fontCfg().step);
   });
   document.getElementById('fontMinus').addEventListener('click', function () {
-    setFontSize(fontCfg().get() - 1);
+    setFontSize(fontCfg().get() - fontCfg().step);
   });
   document.getElementById('fontDef').addEventListener('click', function () {
     setFontSize(fontCfg().def);
@@ -2388,7 +2409,7 @@ function computeDoc(lines){
   document.getElementById('fontOk').addEventListener('click', function () {
     persist();
     closeFontDlg(false);
-    toast((fontScope === 'key' ? '键盘字号 ' : '字号 ') + fontCfg().get() + 'px');
+    toast(fontCfg().title.replace('调整', '') + ' ' + fontCfg().get() + fontCfg().unit);
   });
   fontDlgEl.addEventListener('click', function (e) {
     if (e.target === fontDlgEl) closeFontDlg(true);   /* 点空白处当取消，不留下预览 */
@@ -2649,6 +2670,7 @@ function computeDoc(lines){
       '<div class="sep"></div>' +
       '<button class="item" data-more="font"><span class="k">调整字号</span><span class="meta">' + S.fontSize + 'px</span></button>' +
       '<button class="item" data-more="keyfont"><span class="k">调整键盘字号</span><span class="meta">' + S.keyFs + 'px</span></button>' +
+      '<button class="item" data-more="resw"><span class="k">调整结果列</span><span class="meta">' + S.resW + '%</span></button>' +
       (installed ? '' : '<div class="sep"></div><button class="item" data-more="install"><span class="k">添加到主屏幕</span></button>') +
       '<div class="sep"></div>' +
       '<button class="item" data-more="backup"><span class="k">导出备份</span><span class="meta">.json</span></button>' +
@@ -2678,6 +2700,7 @@ function computeDoc(lines){
     if (act === 'select') return enterSelect(active >= 0 ? active : 0);
     if (act === 'font') return openFontDlg('row');
     if (act === 'keyfont') return openFontDlg('key');
+    if (act === 'resw') return openFontDlg('res');
     if (act === 'share') return openChoose();
     if (act === 'csv') return exportCsv(d);
     if (act === 'install') return doInstall();
@@ -3074,6 +3097,7 @@ function computeDoc(lines){
   loadStore();
   FONT_SCOPES.row.set(S.fontSize);
   FONT_SCOPES.key.set(S.keyFs);
+  FONT_SCOPES.res.set(S.resW);
   refreshTitle();
   renderList();
   pushUndo();
