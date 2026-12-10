@@ -895,6 +895,11 @@ button{ font:inherit; color:inherit; background:none; border:0; padding:0; curso
         <button class="cact" data-fmt="webp" data-act="share">分享</button>
         <button class="cact" data-fmt="webp" data-act="save">下载</button>
       </div>
+      <div class="crow">
+        <span class="clab">热敏<span>白底黑字</span></span>
+        <button class="cact" data-fmt="thermal" data-act="share">分享</button>
+        <button class="cact" data-fmt="thermal" data-act="save">下载</button>
+      </div>
     </div>
     <div class="mact"><button id="chooseCancel">取消</button></div>
   </div>
@@ -2324,6 +2329,7 @@ function computeDoc(lines){
     if (fmt === 'csv') return exportResultCsv(act);
     if (fmt === 'png') return exportResultImage('png', act);
     if (fmt === 'webp') return exportResultImage('webp', act);
+    if (fmt === 'thermal') return exportResultImage('thermal', act);
   });
   document.getElementById('chooseCancel').addEventListener('click', closeChoose);
 
@@ -2935,33 +2941,52 @@ function computeDoc(lines){
     return new Blob([arr], { type: mime });
   }
 
-  /* PNG / WebP：画成一张卡片图 */
+  /* 卡片配色：深色屏显 / 热敏纸（纯黑白，热敏头只认 1 bit，灰度会变网点） */
+  const CARD_THEME = {
+    dark: {
+      w: 760, pad: 44, lh: 46, top: 152, bot: 48, frame: true,
+      bg: '#12161a', line: '#242b33', title: '#e6ecf4', stamp: '#5b6673',
+      text: '#cfd8e3', pos: '#a5e34d', neg: '#ff5b6e', sub: '#9aa8b6'
+    },
+    thermal: {
+      w: 576, pad: 32, lh: 42, top: 138, bot: 40, frame: false,
+      bg: '#ffffff', line: '#000000', title: '#000000', stamp: '#000000',
+      text: '#000000', pos: '#000000', neg: '#000000', sub: '#000000'
+    }
+  };
+
+  /* PNG / WebP / 热敏：画成一张卡片图 */
   function exportResultImage(kind, mode){
     const R = resultRows();
     if (!R) return;
     if (!R.rows.length) return toast('没有可导出的内容');
 
-    const W = 760, PAD = 44, LH = 46, TOP = 152, BOT = 48;
+    const thermal = kind === 'thermal';
+    const t = thermal ? CARD_THEME.thermal : CARD_THEME.dark;
+    const W = t.w, PAD = t.pad, LH = t.lh, TOP = t.top, BOT = t.bot;
+    const valW = thermal ? 170 : 200;         /* 结果列预留宽度 */
     const H = TOP + R.rows.length * LH + (R.showTotal ? 96 : 0) + BOT;
     const cv = document.createElement('canvas');
     cv.width = W; cv.height = H;
     const g = cv.getContext('2d');
     const mono = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace';
 
-    g.fillStyle = '#12161a';
+    g.fillStyle = t.bg;
     g.fillRect(0, 0, W, H);
-    g.strokeStyle = '#242b33';
-    g.lineWidth = 2;
-    g.strokeRect(1, 1, W - 2, H - 2);
+    if (t.frame){
+      g.strokeStyle = t.line;
+      g.lineWidth = 2;
+      g.strokeRect(1, 1, W - 2, H - 2);
+    }
     g.textBaseline = 'middle';
     g.textAlign = 'left';
 
-    g.fillStyle = '#e6ecf4';
+    g.fillStyle = t.title;
     g.font = '600 32px ' + mono;
     g.fillText(fitText(g, R.title, W - PAD * 2), PAD, 56);
 
     const st = stamp();
-    g.fillStyle = '#5b6673';
+    g.fillStyle = t.stamp;
     g.font = '20px ' + mono;
     g.fillText(st.slice(0, 4) + '-' + st.slice(4, 6) + '-' + st.slice(6, 8) +
                '  ' + st.slice(9, 11) + ':' + st.slice(11, 13), PAD, 90);
@@ -2970,29 +2995,30 @@ function computeDoc(lines){
     for (let i = 0; i < R.rows.length; i++){
       const r = R.rows[i];
       if (!r){ y += LH; continue; }
-      g.fillStyle = '#cfd8e3';
+      g.fillStyle = t.text;
       g.font = '24px ' + mono;
-      const valW = r.value ? 200 : 0;
       g.fillText(fitText(g, r.text, W - PAD * 2 - valW), PAD, y);
       if (r.value){
-        g.fillStyle = r.value.charAt(0) === '-' ? '#ff5b6e' : '#a5e34d';
+        g.fillStyle = r.value.charAt(0) === '-' ? t.neg : t.pos;
+        g.font = (thermal ? '600 ' : '') + '24px ' + mono;   /* 热敏没有颜色，靠字重区分结果 */
         g.textAlign = 'right';
-        g.fillText(fitText(g, r.value, 200), W - PAD, y);
+        g.fillText(fitText(g, r.value, valW), W - PAD, y);
         g.textAlign = 'left';
       }
       y += LH;
     }
 
     if (R.showTotal){
-      g.strokeStyle = '#242b33';
+      g.strokeStyle = t.line;
+      g.lineWidth = thermal ? 2 : 1;
       g.beginPath();
       g.moveTo(PAD, y + 6);
       g.lineTo(W - PAD, y + 6);
       g.stroke();
-      g.fillStyle = '#9aa8b6';
+      g.fillStyle = t.sub;
       g.font = '22px ' + mono;
       g.fillText('总数', PAD, y + 50);
-      g.fillStyle = R.totalRaw < 0 ? '#ff5b6e' : '#a5e34d';
+      g.fillStyle = R.totalRaw < 0 ? t.neg : t.pos;
       g.font = '600 34px ' + mono;
       g.textAlign = 'right';
       g.fillText(R.total, W - PAD, y + 50);
@@ -3002,7 +3028,7 @@ function computeDoc(lines){
     /* toDataURL 是同步的，能保住用户手势，navigator.share 才不会被打回 */
     const want = kind === 'webp' ? 'image/webp' : 'image/png';
     let url = cv.toDataURL(want, 0.92);
-    let ext = kind, mime = want;
+    let ext = kind === 'thermal' ? 'png' : kind, mime = want;
     if (url.indexOf('data:' + want) !== 0){
       url = cv.toDataURL('image/png');
       ext = 'png'; mime = 'image/png';
