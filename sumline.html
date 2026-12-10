@@ -663,6 +663,42 @@ button{ font:inherit; color:inherit; background:none; border:0; padding:0; curso
 }
 .cact:active{ background:#323d47; color:var(--t1); }
 
+/* 热敏那一行：名字和字号在上，动作按钮在下，挤不进一行 */
+.crow.two{
+  flex-direction:column;
+  align-items:stretch;
+  gap:7px;
+  padding:9px 9px 9px 13px;
+}
+.crow.two .top,
+.crow.two .bot{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+}
+.crow.two .bot{ justify-content:flex-end; }
+.tstep{ display:flex; align-items:center; gap:5px; }
+.tstep button{
+  width:27px;
+  height:27px;
+  padding:0;
+  border-radius:7px;
+  background:#28313a;
+  color:var(--t2);
+  font-size:16px;
+  font-weight:600;
+  line-height:1;
+}
+.tstep button:active{ background:#323d47; color:var(--t1); }
+.tstep b{
+  min-width:26px;
+  text-align:center;
+  font-family:var(--mono);
+  font-size:13px;
+  color:var(--t1);
+}
+
 /* 调整字号：背景压得很浅，好让下面的计算区边调边看 */
 #fontDlg{
   background:rgba(0,0,0,.22);
@@ -895,10 +931,19 @@ button{ font:inherit; color:inherit; background:none; border:0; padding:0; curso
         <button class="cact" data-fmt="webp" data-act="share">分享</button>
         <button class="cact" data-fmt="webp" data-act="save">下载</button>
       </div>
-      <div class="crow">
-        <span class="clab">热敏<span>白底黑字</span></span>
-        <button class="cact" data-fmt="thermal" data-act="share">分享</button>
-        <button class="cact" data-fmt="thermal" data-act="save">下载</button>
+      <div class="crow two">
+        <div class="top">
+          <span class="clab">热敏<span>白底黑字 · PNG</span></span>
+          <div class="tstep">
+            <button id="prtMinus" aria-label="缩小">−</button>
+            <b id="prtVal">28</b>
+            <button id="prtPlus" aria-label="放大">+</button>
+          </div>
+        </div>
+        <div class="bot">
+          <button class="cact" data-fmt="thermal" data-act="share">分享</button>
+          <button class="cact" data-fmt="thermal" data-act="save">下载</button>
+        </div>
       </div>
     </div>
     <div class="mact"><button id="chooseCancel">取消</button></div>
@@ -1455,7 +1500,8 @@ function computeDoc(lines){
     calc: null,
     fontSize: 15,       /* 计算区字号 */
     keyFs: 21,          /* 键盘数字键字号，其余键按比例跟 */
-    textW: 64           /* 文本区占行宽的百分比（结果列拿剩下的） */
+    textW: 64,          /* 文本区占行宽的百分比（结果列拿剩下的） */
+    printFs: 28         /* 热敏卡片的行字号 */
   };
 
   let mode = 'num';
@@ -1499,6 +1545,7 @@ function computeDoc(lines){
           if (typeof data.fontSize === 'number') S.fontSize = data.fontSize;
           if (typeof data.keyFs === 'number') S.keyFs = data.keyFs;
           if (typeof data.textW === 'number') S.textW = data.textW;
+          if (typeof data.printFs === 'number') S.printFs = data.printFs;
           else if (typeof data.resW === 'number') S.textW = 100 - data.resW;
         }
       } catch (e) { /* 坏数据就重建 */ }
@@ -1513,7 +1560,8 @@ function computeDoc(lines){
   function persist(){
     try {
       localStorage.setItem(STORE, JSON.stringify({
-        docs: S.docs, activeId: S.activeId, fontSize: S.fontSize, keyFs: S.keyFs, textW: S.textW
+        docs: S.docs, activeId: S.activeId, fontSize: S.fontSize, keyFs: S.keyFs,
+        textW: S.textW, printFs: S.printFs
       }));
       setSaveState('saved');
       return true;
@@ -2333,6 +2381,21 @@ function computeDoc(lines){
   });
   document.getElementById('chooseCancel').addEventListener('click', closeChoose);
 
+  /* 热敏字号：只影响导出的卡片，不动屏幕上的任何东西 */
+  const PRT_MIN = 18, PRT_MAX = 44, PRT_STEP = 2;
+  const prtValEl = document.getElementById('prtVal');
+
+  function setPrintFs(v){
+    S.printFs = Math.max(PRT_MIN, Math.min(PRT_MAX, Math.round(v / PRT_STEP) * PRT_STEP));
+    prtValEl.textContent = S.printFs;
+  }
+  document.getElementById('prtMinus').addEventListener('click', function () {
+    setPrintFs(S.printFs - PRT_STEP);
+  });
+  document.getElementById('prtPlus').addEventListener('click', function () {
+    setPrintFs(S.printFs + PRT_STEP);
+  });
+
   /* ---------- 字号调整：计算区和键盘共用一套弹窗，边调边预览 ---------- */
   const fontDlgEl = document.getElementById('fontDlg');
   const fontValEl = document.getElementById('fontVal');
@@ -2920,6 +2983,20 @@ function computeDoc(lines){
     deliver(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }), name, 'text/csv', mode);
   }
 
+  /* 按宽度折行：算式没有词的概念，逐字符断就行，宁可多占一行也不截断 */
+  function wrapText(g, s, maxW){
+    if (g.measureText(s).width <= maxW) return [s];
+    const out = [];
+    let cur = '';
+    for (let i = 0; i < s.length; i++){
+      const ch = s.charAt(i);
+      if (cur && g.measureText(cur + ch).width > maxW){ out.push(cur); cur = ch; }
+      else cur += ch;
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+
   function fitText(g, s, maxW){
     if (g.measureText(s).width <= maxW) return s;
     let lo = 0, hi = s.length;
@@ -2945,15 +3022,28 @@ function computeDoc(lines){
   const CARD_THEME = {
     dark: {
       w: 760, pad: 44, lh: 46, top: 152, bot: 48, frame: true,
+      titlePx: 32, stampPx: 20, rowPx: 24, totalPx: 34, tlabelPx: 22,
+      totalH: 96, totalDiv: 6, totalLabelY: 50,
       bg: '#12161a', line: '#242b33', title: '#e6ecf4', stamp: '#5b6673',
       text: '#cfd8e3', pos: '#a5e34d', neg: '#ff5b6e', sub: '#9aa8b6'
-    },
-    thermal: {
-      w: 576, pad: 32, lh: 42, top: 138, bot: 40, frame: false,
-      bg: '#ffffff', line: '#000000', title: '#000000', stamp: '#000000',
-      text: '#000000', pos: '#000000', neg: '#000000', sub: '#000000'
     }
   };
+
+  /* 热敏卡：宽度固定 576（80mm@203dpi），其余尺寸随打印字号等比放大 */
+  const THERMAL_BASE = 24;
+  function thermalTheme(){
+    const f = S.printFs;
+    const k = f / THERMAL_BASE;
+    return {
+      w: 576, pad: 32, lh: Math.round(42 * k), top: Math.round(138 * k), bot: Math.round(40 * k),
+      frame: false,
+      titlePx: Math.round(32 * k), stampPx: Math.round(20 * k), rowPx: f,
+      totalPx: Math.round(34 * k), tlabelPx: Math.round(22 * k),
+      totalH: Math.round(96 * k), totalDiv: Math.round(6 * k), totalLabelY: Math.round(50 * k),
+      bg: '#ffffff', line: '#000000', title: '#000000', stamp: '#000000',
+      text: '#000000', pos: '#000000', neg: '#000000', sub: '#000000'
+    };
+  }
 
   /* PNG / WebP / 热敏：画成一张卡片图 */
   function exportResultImage(kind, mode){
@@ -2962,15 +3052,35 @@ function computeDoc(lines){
     if (!R.rows.length) return toast('没有可导出的内容');
 
     const thermal = kind === 'thermal';
-    const t = thermal ? CARD_THEME.thermal : CARD_THEME.dark;
+    const t = thermal ? thermalTheme() : CARD_THEME.dark;
     const W = t.w, PAD = t.pad, LH = t.lh, TOP = t.top, BOT = t.bot;
-    const valW = thermal ? 170 : 200;         /* 结果列预留宽度 */
-    const H = TOP + R.rows.length * LH + (R.showTotal ? 96 : 0) + BOT;
     const cv = document.createElement('canvas');
-    cv.width = W; cv.height = H;
     const g = cv.getContext('2d');
     const mono = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace';
 
+    /* 结果列按最宽的那个结果量出来，字号调大时不会把左边的表达式挤断 */
+    const k = t.rowPx / THERMAL_BASE;
+    const valFont = (thermal ? '600 ' : '') + t.rowPx + 'px ' + mono;
+    g.font = valFont;
+    let maxVal = 0;
+    for (let i = 0; i < R.rows.length; i++){
+      const r = R.rows[i];
+      if (r && r.value) maxVal = Math.max(maxVal, g.measureText(r.value).width);
+    }
+    const valW = Math.min(Math.ceil(maxVal) + Math.round(16 * k), Math.round(W * 0.45));
+
+    /* 表达式按剩余宽度折行，行数决定整张卡的高度 */
+    g.font = t.rowPx + 'px ' + mono;
+    const textMaxW = W - PAD * 2 - valW;
+    const wrapped = R.rows.map(function (r) {
+      return r ? wrapText(g, r.text, textMaxW) : null;
+    });
+    let bodyH = 0;
+    for (let i = 0; i < wrapped.length; i++){
+      bodyH += wrapped[i] ? wrapped[i].length * LH : LH;
+    }
+    const H = TOP + bodyH + (R.showTotal ? t.totalH : 0) + BOT;
+    cv.width = W; cv.height = H;
     g.fillStyle = t.bg;
     g.fillRect(0, 0, W, H);
     if (t.frame){
@@ -2982,46 +3092,47 @@ function computeDoc(lines){
     g.textAlign = 'left';
 
     g.fillStyle = t.title;
-    g.font = '600 32px ' + mono;
-    g.fillText(fitText(g, R.title, W - PAD * 2), PAD, 56);
+    g.font = '600 ' + t.titlePx + 'px ' + mono;
+    g.fillText(fitText(g, R.title, W - PAD * 2), PAD, Math.round(TOP * 0.37));
 
     const st = stamp();
     g.fillStyle = t.stamp;
-    g.font = '20px ' + mono;
+    g.font = t.stampPx + 'px ' + mono;
     g.fillText(st.slice(0, 4) + '-' + st.slice(4, 6) + '-' + st.slice(6, 8) +
-               '  ' + st.slice(9, 11) + ':' + st.slice(11, 13), PAD, 90);
+               '  ' + st.slice(9, 11) + ':' + st.slice(11, 13), PAD, Math.round(TOP * 0.59));
 
     let y = TOP;
-    for (let i = 0; i < R.rows.length; i++){
+    for (let i = 0; i < wrapped.length; i++){
+      const arr = wrapped[i];
+      if (!arr){ y += LH; continue; }
       const r = R.rows[i];
-      if (!r){ y += LH; continue; }
       g.fillStyle = t.text;
-      g.font = '24px ' + mono;
-      g.fillText(fitText(g, r.text, W - PAD * 2 - valW), PAD, y);
+      g.font = t.rowPx + 'px ' + mono;
+      for (let j = 0; j < arr.length; j++) g.fillText(arr[j], PAD, y + j * LH);
       if (r.value){
         g.fillStyle = r.value.charAt(0) === '-' ? t.neg : t.pos;
-        g.font = (thermal ? '600 ' : '') + '24px ' + mono;   /* 热敏没有颜色，靠字重区分结果 */
+        g.font = valFont;                                    /* 热敏没有颜色，靠字重区分结果 */
         g.textAlign = 'right';
-        g.fillText(fitText(g, r.value, valW), W - PAD, y);
+        g.fillText(r.value, W - PAD, y);
         g.textAlign = 'left';
       }
-      y += LH;
+      y += arr.length * LH;
     }
 
     if (R.showTotal){
       g.strokeStyle = t.line;
       g.lineWidth = thermal ? 2 : 1;
       g.beginPath();
-      g.moveTo(PAD, y + 6);
-      g.lineTo(W - PAD, y + 6);
+      g.moveTo(PAD, y + t.totalDiv);
+      g.lineTo(W - PAD, y + t.totalDiv);
       g.stroke();
       g.fillStyle = t.sub;
-      g.font = '22px ' + mono;
-      g.fillText('总数', PAD, y + 50);
+      g.font = t.tlabelPx + 'px ' + mono;
+      g.fillText('总数', PAD, y + t.totalLabelY);
       g.fillStyle = R.totalRaw < 0 ? t.neg : t.pos;
-      g.font = '600 34px ' + mono;
+      g.font = '600 ' + t.totalPx + 'px ' + mono;
       g.textAlign = 'right';
-      g.fillText(R.total, W - PAD, y + 50);
+      g.fillText(R.total, W - PAD, y + t.totalLabelY);
       g.textAlign = 'left';
     }
 
@@ -3127,6 +3238,7 @@ function computeDoc(lines){
   FONT_SCOPES.row.set(S.fontSize);
   FONT_SCOPES.key.set(S.keyFs);
   FONT_SCOPES.res.set(S.textW);
+  setPrintFs(S.printFs);
   refreshTitle();
   renderList();
   pushUndo();
