@@ -3035,7 +3035,8 @@ function computeDoc(lines){
     const f = S.printFs;
     const k = f / THERMAL_BASE;
     return {
-      w: 576, pad: 32, lh: Math.round(42 * k), top: Math.round(138 * k), bot: Math.round(40 * k),
+      /* 热敏机自己留了不可打印的左右空白，图里的左右边距给 1px 就够，别浪费纸宽 */
+      w: 576, pad: 1, lh: Math.round(42 * k), top: Math.round(138 * k), bot: Math.round(40 * k),
       frame: false,
       titlePx: Math.round(32 * k), stampPx: Math.round(20 * k), rowPx: f,
       totalPx: Math.round(34 * k), tlabelPx: Math.round(22 * k),
