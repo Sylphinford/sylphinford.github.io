@@ -223,6 +223,10 @@ button{ font:inherit; color:inherit; background:none; border:0; padding:0; curso
   font-size:var(--row-fs);
   line-height:var(--row-lh);
   text-align:right;
+  align-self:stretch;          /* 左边线撑满整行，换行时不留缺口 */
+  display:flex;
+  flex-direction:column;
+  justify-content:flex-end;   /* 文字贴末行，和长算式对齐 */
   font-variant-numeric:tabular-nums;
   color:var(--pos);
   white-space:nowrap;
@@ -2248,9 +2252,20 @@ function computeDoc(lines){
   document.getElementById('btnDelRow').addEventListener('click', deleteActiveRow);
   document.getElementById('btnClear').addEventListener('click', clearDoc);
 
+  /* 新本子默认按序号命名：新本子001、002…，取现有最大号 +1，不回头填坑 */
+  function nextDocTitle(){
+    let max = 0;
+    for (let i = 0; i < S.docs.length; i++){
+      const m = /^新本子(\d+)$/.exec(S.docs[i].title || '');
+      if (m) max = Math.max(max, parseInt(m[1], 10));
+    }
+    const n = String(max + 1);
+    return '新本子' + (n.length >= 3 ? n : ('000' + n).slice(-3));
+  }
+
   function newDoc(){
     deactivate();
-    const d = { id: 'd' + Date.now(), title: '新本子', lines: [''], ts: Date.now() };
+    const d = { id: 'd' + Date.now(), title: nextDocTitle(), lines: [''], ts: Date.now() };
     S.docs.push(d);
     S.activeId = d.id;
     afterDocChange();
